@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/ime_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@color/ime_bg"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:orientation="vertical"
+    android:paddingStart="14dp"
+    android:paddingTop="10dp"
+    android:paddingEnd="14dp"
+    android:paddingBottom="40dp">
+
+    <!-- Recovery banner if previous transcription couldn't be committed -->
+    <LinearLayout
+        android:id="@+id/recovery_banner"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="8dp"
+        android:background="@drawable/bg_banner"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="6dp"
+        android:paddingBottom="6dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tv_recovery_preview"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:fontFamily="@font/geist_regular"
+            android:maxLines="1"
+            android:textColor="@color/ime_text_primary"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/btn_recovery_insert"
+            android:layout_width="wrap_content"
+            android:layout_height="30dp"
+            android:background="?android:attr/selectableItemBackground"
+            android:fontFamily="@font/geist_semibold"
+            android:gravity="center"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:text="@string/ime_action_insert"
+            android:textColor="@color/ime_accent"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/btn_recovery_copy"
+            android:layout_width="wrap_content"
+            android:layout_height="30dp"
+            android:background="?android:attr/selectableItemBackground"
+            android:fontFamily="@font/geist_medium"
+            android:gravity="center"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:text="@string/ime_action_copy"
+            android:textColor="@color/ime_text_secondary"
+            android:textSize="12sp" />
+
+        <ImageButton
+            android:id="@+id/btn_recovery_dismiss"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/cd_dismiss"
+            android:padding="6dp"
+            android:src="@drawable/ic_close" />
+    </LinearLayout>
+
+    <!-- Pure bar-free body container whose height is configured by SettingsStore.imeLayout.heightDp -->
+    <FrameLayout
+        android:id="@+id/voice_body_frame"
+        android:layout_width="match_parent"
+        android:layout_height="264dp"
+        android:clipChildren="false"
+        android:clipToPadding="false">
+
+        <!-- Populated dynamically from SettingsStore.imeLayout -->
+        <FrameLayout
+            android:id="@+id/voice_main_panel"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipChildren="false"
+            android:clipToPadding="false" />
+
+        <!-- Inline 2x2 menu panel -->
+        <LinearLayout
+            android:id="@+id/voice_menu_panel"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:visibility="gone" />
+
+        <!-- Inline clipboard history panel -->
+        <LinearLayout
+            android:id="@+id/voice_clipboard_panel"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:visibility="gone" />
+
+        <!-- Inline dictation history panel -->
+        <LinearLayout
+            android:id="@+id/voice_history_panel"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:visibility="gone" />
+
+        <!-- Floating pill overlay shown ONLY during recording/transcribing/transient status -->
+        <LinearLayout
+            android:id="@+id/floating_status_bar"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:layout_gravity="top|center_horizontal"
+            android:layout_marginTop="4dp"
+            android:alpha="0.0"
+            android:background="@drawable/bg_banner"
+            android:elevation="6dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="14dp"
+            android:paddingEnd="8dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/tv_status"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="@font/geist_medium"
+                android:maxLines="1"
+                android:textColor="@color/ime_text_primary"
+                android:textSize="12.5sp" />
+
+            <TextView
+                android:id="@+id/btn_undo_dictation"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:layout_marginStart="8dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:fontFamily="@font/geist_semibold"
+                android:gravity="center"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp"
+                android:text="@string/ime_action_undo"
+                android:textColor="@color/ime_accent"
+                android:textSize="12.5sp"
+                android:visibility="gone" />
+
+            <ImageButton
+                android:id="@+id/btn_cancel_recording"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:layout_marginStart="6dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/cd_cancel_recording"
+                android:padding="5dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_close"
+                android:visibility="gone" />
+        </LinearLayout>
+    </FrameLayout>
+</LinearLayout>

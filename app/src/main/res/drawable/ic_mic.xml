@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="72"
+    android:viewportHeight="72">
+    <!-- Exact filled unKeys logo (48x56) with a subtle optical nudge right (translateX=13.5 vs
+         geometric center 12.0) to balance the taller left capsule inside the round mic button. -->
+    <group
+        android:translateX="13.5"
+        android:translateY="8">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M10,0C15.5228,0 20,4.47715 20,10V21C20,24.2091 21.7909,26 24,26C26.2091,26 28,24.2091 28,21C28,15.4772 32.4772,11 38,11C43.5228,11 48,15.4772 48,21V35C48,40.5228 43.5228,45 38,45C32.4772,45 28,40.5228 28,35V34.9834C27.9911,31.7819 26.2036,30 24,30C21.7909,30 20,31.7909 20,35V46C20,51.5228 15.5228,56 10,56C4.47715,56 0,51.5228 0,46V10C0,4.47715 4.47715,0 10,0Z" />
+    </group>
+</vector>

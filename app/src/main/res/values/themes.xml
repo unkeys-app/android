@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Unkeys" parent="android:Theme.Material.NoActionBar">
+        <item name="android:fontFamily">@font/geist</item>
+        <item name="android:windowBackground">@color/window_bg</item>
+    </style>
+</resources>
