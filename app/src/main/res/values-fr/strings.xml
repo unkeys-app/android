@@ -233,6 +233,7 @@
     <string name="setting_history_enabled">Enregistrer l’historique</string>
     <string name="setting_clipboard_history_enabled">Historique du presse-papiers</string>
     <string name="setting_sensevoice_language">Langue SenseVoice</string>
+    <string name="setting_canary_language">Langue Canary</string>
     <string name="history_disabled_hint">L’historique des dictées est désactivé dans les réglages.</string>
     <string name="history_search_placeholder">Rechercher…</string>
     <string name="history_search_empty">Aucun résultat</string>

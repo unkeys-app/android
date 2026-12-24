@@ -21,6 +21,7 @@ data class UnkeysSettings(
     val appLanguage: String = "", // "" = auto, "en", "ru", "es", "de", "fr", "zh"
     val whisperLanguage: String = "", // "" = auto, or Whisper ISO code
     val senseVoiceLanguage: String = "", // "" = auto, "zh", "en", "ja", "ko", "yue"
+    val canaryLanguage: String = "en", // "en", "es", "de", "fr"
     val idleUnloadMinutes: Int = 3, // 0 = never unload while process lives
     val hapticsEnabled: Boolean = false,
     val autoSpace: Boolean = true,
@@ -46,6 +47,8 @@ class SettingsStore(private val context: Context) {
         val APP_LANGUAGE = stringPreferencesKey("app_language")
         val WHISPER_LANGUAGE = stringPreferencesKey("whisper_language")
         val SENSE_VOICE_LANGUAGE = stringPreferencesKey("sense_voice_language")
+        val CANARY_LANGUAGE = stringPreferencesKey("canary_language")
+        val LAST_CATALOG_CHECK_MS = longPreferencesKey("last_catalog_check_ms")
         val IDLE_UNLOAD_MINUTES = intPreferencesKey("idle_unload_minutes")
         val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         val AUTO_SPACE = booleanPreferencesKey("auto_space")
@@ -72,6 +75,7 @@ class SettingsStore(private val context: Context) {
             appLanguage = prefs[Keys.APP_LANGUAGE] ?: "",
             whisperLanguage = prefs[Keys.WHISPER_LANGUAGE] ?: "",
             senseVoiceLanguage = prefs[Keys.SENSE_VOICE_LANGUAGE] ?: "",
+            canaryLanguage = prefs[Keys.CANARY_LANGUAGE] ?: "en",
             idleUnloadMinutes = (prefs[Keys.IDLE_UNLOAD_MINUTES] ?: 3).coerceIn(0, 60),
             hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: false,
             autoSpace = prefs[Keys.AUTO_SPACE] ?: true,
@@ -106,6 +110,17 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setSenseVoiceLanguage(lang: String) {
         context.dataStore.edit { it[Keys.SENSE_VOICE_LANGUAGE] = lang }
+    }
+
+    suspend fun setCanaryLanguage(lang: String) {
+        context.dataStore.edit { it[Keys.CANARY_LANGUAGE] = SpeechLanguages.sanitizeForCanary(lang) }
+    }
+
+    suspend fun getLastCatalogCheckMs(): Long =
+        context.dataStore.data.first()[Keys.LAST_CATALOG_CHECK_MS] ?: 0L
+
+    suspend fun setLastCatalogCheckMs(ts: Long) {
+        context.dataStore.edit { it[Keys.LAST_CATALOG_CHECK_MS] = ts }
     }
 
     suspend fun setIdleUnloadMinutes(minutes: Int) {

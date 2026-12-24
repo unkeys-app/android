@@ -1,7 +1,21 @@
 package com.unkeys.data
 
+import android.content.Context
 import androidx.annotation.StringRes
+import com.unkeys.BuildConfig
 import com.unkeys.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 enum class ModelFamily {
     NEMO_TRANSDUCER,
@@ -9,6 +23,8 @@ enum class ModelFamily {
     MOONSHINE,
     WHISPER,
     SENSE_VOICE,
+    CANARY,
+    OMNILINGUAL_CTC,
 }
 
 enum class ModelSpeed(@param:StringRes val labelRes: Int) {
@@ -33,9 +49,9 @@ data class ModelSpec(
     val accuracy: ModelAccuracy,
     val author: String,
     val architecture: String,
-    @param:StringRes val descriptionRes: Int,
-    @param:StringRes val allLanguagesRes: Int,
-    @param:StringRes val languagesShortRes: Int? = null,
+    val descriptions: Map<String, String>,
+    val allLanguagesMap: Map<String, String>,
+    val languagesShortMap: Map<String, String>? = null,
     val hasPunctuation: Boolean,
     val ramEstimateMb: Int,
     val family: ModelFamily,
@@ -48,6 +64,26 @@ data class ModelSpec(
 ) {
     fun fileUrl(fileName: String): String =
         "https://huggingface.co/$hfRepo/resolve/main/$fileName"
+
+    fun localizedDescription(appLanguage: String): String =
+        resolveLocalized(descriptions, appLanguage)
+
+    fun localizedAllLanguages(appLanguage: String): String =
+        resolveLocalized(allLanguagesMap, appLanguage)
+
+    fun localizedLanguagesShort(appLanguage: String): String? =
+        languagesShortMap?.let { resolveLocalized(it, appLanguage).ifEmpty { null } }
+
+    private fun resolveLocalized(map: Map<String, String>, appLanguage: String): String {
+        if (map.isEmpty()) return ""
+        val lang = appLanguage.trim().lowercase()
+            .ifEmpty { Locale.getDefault().language.lowercase() }
+            .substringBefore('-')
+            .substringBefore('_')
+        return map[lang]
+            ?: map["en"]
+            ?: map.values.firstOrNull().orEmpty()
+    }
 }
 
 data class ModelFiles(
@@ -72,300 +108,241 @@ data class ModelFiles(
     }
 }
 
+/**
+ * Remote-updatable model catalog backed by a JSON file hosted on GitHub Pages,
+ * with a local disk cache and the bundled `assets/models.json` as an offline fallback.
+ *
+ * Unknown model families or entries requiring a higher `minVersionCode` are safely skipped
+ * so older app versions never break when new models are published remotely.
+ */
 object ModelCatalog {
-    private val EUROPEAN_25 = setOf(
-        "bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de",
-        "el", "hu", "it", "lv", "lt", "mt", "pl", "pt", "ro", "ru",
-        "sk", "sl", "es", "sv", "uk",
-    )
-    private val WHISPER_FILTER = EUROPEAN_25 + setOf("zh", "ja", "ko", "yue", "tr", "ar", "pl")
+    const val REMOTE_CATALOG_URL = "https://unkeys-app.github.io/website/models.json"
+    private const val BUNDLED_ASSET_NAME = "models.json"
+    private const val CACHE_FILE_NAME = "models_catalog.json"
+    private const val DEFAULT_CHIPS = "EN,RU,DE,FR,ES,IT,UK,ZH,JA,KO,YUE"
 
-    val filterChips: List<String> = listOf("EN", "RU", "DE", "FR", "ES", "IT", "UK", "ZH", "JA", "KO", "YUE")
+    private val defaultChipList = DEFAULT_CHIPS.split(",")
+    private val _modelsFlow = MutableStateFlow<List<ModelSpec>>(emptyList())
+    private val _filterChipsFlow = MutableStateFlow(defaultChipList)
 
-    // Ordered logically by family and real-world quality: GigaAM v4 leads as the best RU/EN default,
-    // followed by Parakeet (EU/EN), SenseVoice (Asian/EN), Moonshine (compact EN), and Whisper (universal).
-    val models: List<ModelSpec> = listOf(
-        ModelSpec(
-            id = "gigaam-v4-ru-en",
-            displayName = "GigaAM v4",
-            shortName = "GigaAM v4",
-            languagesLabel = "EN, RU",
-            filterLanguages = setOf("en", "ru"),
-            speed = ModelSpeed.BALANCED,
-            accuracy = ModelAccuracy.HIGH,
-            author = "Salute-Developers (Sber)",
-            architecture = "NeMo Transducer (int8)",
-            descriptionRes = R.string.model_gigaam_v4_desc,
-            allLanguagesRes = R.string.model_gigaam_v4_langs,
-            hasPunctuation = true,
-            ramEstimateMb = 450,
-            family = ModelFamily.NEMO_TRANSDUCER,
-            hfRepo = "csukuangfj/sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28",
-            downloadSizeMb = 236,
-            featureDim = 64,
-            recommended = true,
-            files = ModelFiles(
-                encoder = "encoder.int8.onnx",
-                decoder = "decoder.onnx",
-                joiner = "joiner.onnx",
-                tokens = "tokens.txt",
-            ),
-        ),
-        ModelSpec(
-            id = "gigaam-v3-rnnt-ru",
-            displayName = "GigaAM v3 RNN-T",
-            shortName = "GigaAM v3",
-            languagesLabel = "RU",
-            filterLanguages = setOf("ru"),
-            speed = ModelSpeed.BALANCED,
-            accuracy = ModelAccuracy.HIGH,
-            author = "Salute-Developers (Sber)",
-            architecture = "NeMo Transducer (int8)",
-            descriptionRes = R.string.model_gigaam_v3_rnnt_desc,
-            allLanguagesRes = R.string.model_gigaam_v3_langs,
-            hasPunctuation = true,
-            ramEstimateMb = 430,
-            family = ModelFamily.NEMO_TRANSDUCER,
-            hfRepo = "csukuangfj/sherpa-onnx-nemo-transducer-punct-giga-am-v3-russian-2025-12-16",
-            downloadSizeMb = 221,
-            featureDim = 64,
-            files = ModelFiles(
-                encoder = "encoder.int8.onnx",
-                decoder = "decoder.onnx",
-                joiner = "joiner.onnx",
-                tokens = "tokens.txt",
-            ),
-        ),
-        ModelSpec(
-            id = "gigaam-v3-ctc-ru",
-            displayName = "GigaAM v3 CTC",
-            shortName = "GigaAM v3 CTC",
-            languagesLabel = "RU",
-            filterLanguages = setOf("ru"),
-            speed = ModelSpeed.FAST,
-            accuracy = ModelAccuracy.GOOD,
-            author = "Salute-Developers (Sber)",
-            architecture = "NeMo CTC (int8)",
-            descriptionRes = R.string.model_gigaam_v3_desc,
-            allLanguagesRes = R.string.model_gigaam_v3_langs,
-            hasPunctuation = true,
-            ramEstimateMb = 380,
-            family = ModelFamily.NEMO_CTC,
-            hfRepo = "csukuangfj/sherpa-onnx-nemo-ctc-punct-giga-am-v3-russian-2025-12-16",
-            downloadSizeMb = 215,
-            featureDim = 64,
-            files = ModelFiles(
-                model = "model.int8.onnx",
-                tokens = "tokens.txt",
-            ),
-        ),
-        ModelSpec(
-            id = "parakeet-tdt-v3",
-            displayName = "Parakeet TDT v3",
-            shortName = "Parakeet v3",
-            languagesLabel = "EN + 24",
-            filterLanguages = EUROPEAN_25,
-            speed = ModelSpeed.SLOW,
-            accuracy = ModelAccuracy.HIGH,
-            author = "NVIDIA",
-            architecture = "NeMo TDT 0.6B (int8)",
-            descriptionRes = R.string.model_parakeet_v3_desc,
-            allLanguagesRes = R.string.model_parakeet_v3_langs,
-            languagesShortRes = R.string.model_parakeet_v3_langs_short,
-            hasPunctuation = true,
-            ramEstimateMb = 950,
-            family = ModelFamily.NEMO_TRANSDUCER,
-            hfRepo = "csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8",
-            downloadSizeMb = 641,
-            featureDim = 80,
-            files = ModelFiles(
-                encoder = "encoder.int8.onnx",
-                decoder = "decoder.int8.onnx",
-                joiner = "joiner.int8.onnx",
-                tokens = "tokens.txt",
-            ),
-        ),
-        ModelSpec(
-            id = "parakeet-tdt-v2",
-            displayName = "Parakeet TDT v2",
-            shortName = "Parakeet v2",
-            languagesLabel = "EN",
-            filterLanguages = setOf("en"),
-            speed = ModelSpeed.SLOW,
-            accuracy = ModelAccuracy.HIGH,
-            author = "NVIDIA",
-            architecture = "NeMo TDT 0.6B (int8)",
-            descriptionRes = R.string.model_parakeet_v2_desc,
-            allLanguagesRes = R.string.model_moonshine_en_langs,
-            hasPunctuation = true,
-            ramEstimateMb = 920,
-            family = ModelFamily.NEMO_TRANSDUCER,
-            hfRepo = "csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8",
-            downloadSizeMb = 631,
-            featureDim = 80,
-            files = ModelFiles(
-                encoder = "encoder.int8.onnx",
-                decoder = "decoder.int8.onnx",
-                joiner = "joiner.int8.onnx",
-                tokens = "tokens.txt",
-            ),
-        ),
-        ModelSpec(
-            id = "sensevoice-small",
-            displayName = "SenseVoice Small",
-            shortName = "SenseVoice",
-            languagesLabel = "ZH, EN, JA, KO, YUE",
-            filterLanguages = setOf("zh", "en", "ja", "ko", "yue"),
-            speed = ModelSpeed.FAST,
-            accuracy = ModelAccuracy.GOOD,
-            author = "FunAudioLLM (Alibaba)",
-            architecture = "SenseVoice (int8)",
-            descriptionRes = R.string.model_sensevoice_desc,
-            allLanguagesRes = R.string.model_sensevoice_langs,
-            languagesShortRes = R.string.model_sensevoice_langs_short,
-            hasPunctuation = true,
-            ramEstimateMb = 480,
-            family = ModelFamily.SENSE_VOICE,
-            hfRepo = "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17",
-            downloadSizeMb = 229,
-            featureDim = 80,
-            supportsLanguageSelection = true,
-            files = ModelFiles(
-                model = "model.int8.onnx",
-                tokens = "tokens.txt",
-            ),
-        ),
-        ModelSpec(
-            id = "moonshine-base-en",
-            displayName = "Moonshine Base",
-            shortName = "Moonshine Base",
-            languagesLabel = "EN",
-            filterLanguages = setOf("en"),
-            speed = ModelSpeed.BALANCED,
-            accuracy = ModelAccuracy.GOOD,
-            author = "Useful Sensors",
-            architecture = "Moonshine v1 Base (int8)",
-            descriptionRes = R.string.model_moonshine_base_desc,
-            allLanguagesRes = R.string.model_moonshine_en_langs,
-            hasPunctuation = true,
-            ramEstimateMb = 520,
-            family = ModelFamily.MOONSHINE,
-            hfRepo = "csukuangfj/sherpa-onnx-moonshine-base-en-int8",
-            downloadSizeMb = 274,
-            featureDim = 80,
-            files = ModelFiles(
-                preprocessor = "preprocess.onnx",
-                encoder = "encode.int8.onnx",
-                uncachedDecoder = "uncached_decode.int8.onnx",
-                cachedDecoder = "cached_decode.int8.onnx",
-                tokens = "tokens.txt",
-            ),
-        ),
-        ModelSpec(
-            id = "moonshine-tiny-en",
-            displayName = "Moonshine Tiny",
-            shortName = "Moonshine Tiny",
-            languagesLabel = "EN",
-            filterLanguages = setOf("en"),
-            speed = ModelSpeed.FAST,
-            accuracy = ModelAccuracy.BASIC,
-            author = "Useful Sensors",
-            architecture = "Moonshine v1 Tiny (int8)",
-            descriptionRes = R.string.model_moonshine_en_desc,
-            allLanguagesRes = R.string.model_moonshine_en_langs,
-            hasPunctuation = true,
-            ramEstimateMb = 280,
-            family = ModelFamily.MOONSHINE,
-            hfRepo = "csukuangfj/sherpa-onnx-moonshine-tiny-en-int8",
-            downloadSizeMb = 118,
-            featureDim = 80,
-            files = ModelFiles(
-                preprocessor = "preprocess.onnx",
-                encoder = "encode.int8.onnx",
-                uncachedDecoder = "uncached_decode.int8.onnx",
-                cachedDecoder = "cached_decode.int8.onnx",
-                tokens = "tokens.txt",
-            ),
-        ),
-        ModelSpec(
-            id = "whisper-base",
-            displayName = "Whisper Base",
-            shortName = "Whisper Base",
-            languagesLabel = "EN + 98",
-            filterLanguages = WHISPER_FILTER,
-            speed = ModelSpeed.BALANCED,
-            accuracy = ModelAccuracy.GOOD,
-            author = "OpenAI",
-            architecture = "Whisper Base (int8)",
-            descriptionRes = R.string.model_whisper_base_desc,
-            allLanguagesRes = R.string.model_whisper_base_langs,
-            languagesShortRes = R.string.model_whisper_base_langs_short,
-            hasPunctuation = true,
-            ramEstimateMb = 500,
-            family = ModelFamily.WHISPER,
-            hfRepo = "csukuangfj/sherpa-onnx-whisper-base",
-            downloadSizeMb = 153,
-            featureDim = 80,
-            supportsLanguageSelection = true,
-            files = ModelFiles(
-                encoder = "base-encoder.int8.onnx",
-                decoder = "base-decoder.int8.onnx",
-                tokens = "base-tokens.txt",
-            ),
-        ),
-        ModelSpec(
-            id = "whisper-small",
-            displayName = "Whisper Small",
-            shortName = "Whisper Small",
-            languagesLabel = "EN + 98",
-            filterLanguages = WHISPER_FILTER,
-            speed = ModelSpeed.SLOW,
-            accuracy = ModelAccuracy.HIGH,
-            author = "OpenAI",
-            architecture = "Whisper Small (int8)",
-            descriptionRes = R.string.model_whisper_small_desc,
-            allLanguagesRes = R.string.model_whisper_base_langs,
-            languagesShortRes = R.string.model_whisper_base_langs_short,
-            hasPunctuation = true,
-            ramEstimateMb = 880,
-            family = ModelFamily.WHISPER,
-            hfRepo = "csukuangfj/sherpa-onnx-whisper-small",
-            downloadSizeMb = 358,
-            featureDim = 80,
-            supportsLanguageSelection = true,
-            files = ModelFiles(
-                encoder = "small-encoder.int8.onnx",
-                decoder = "small-decoder.int8.onnx",
-                tokens = "small-tokens.txt",
-            ),
-        ),
-        ModelSpec(
-            id = "whisper-tiny",
-            displayName = "Whisper Tiny",
-            shortName = "Whisper Tiny",
-            languagesLabel = "EN + 98",
-            filterLanguages = WHISPER_FILTER,
-            speed = ModelSpeed.FAST,
-            accuracy = ModelAccuracy.BASIC,
-            author = "OpenAI",
-            architecture = "Whisper Tiny (int8)",
-            descriptionRes = R.string.model_whisper_tiny_desc,
-            allLanguagesRes = R.string.model_whisper_base_langs,
-            languagesShortRes = R.string.model_whisper_base_langs_short,
-            hasPunctuation = true,
-            ramEstimateMb = 320,
-            family = ModelFamily.WHISPER,
-            hfRepo = "csukuangfj/sherpa-onnx-whisper-tiny",
-            downloadSizeMb = 99,
-            featureDim = 80,
-            supportsLanguageSelection = true,
-            files = ModelFiles(
-                encoder = "tiny-encoder.int8.onnx",
-                decoder = "tiny-decoder.int8.onnx",
-                tokens = "tiny-tokens.txt",
-            ),
-        ),
+    val modelsFlow: StateFlow<List<ModelSpec>> = _modelsFlow.asStateFlow()
+    val filterChipsFlow: StateFlow<List<String>> = _filterChipsFlow.asStateFlow()
+
+    val models: List<ModelSpec>
+        get() = _modelsFlow.value
+
+    val filterChips: List<String>
+        get() = _filterChipsFlow.value
+
+    private val httpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .build()
+    }
+
+    @Volatile
+    private var initialized = false
+
+    fun initialize(context: Context) {
+        if (initialized && _modelsFlow.value.isNotEmpty()) return
+        synchronized(this) {
+            if (initialized && _modelsFlow.value.isNotEmpty()) return
+            val cachedFile = File(context.filesDir, CACHE_FILE_NAME)
+            val cachedParsed = if (cachedFile.isFile) {
+                runCatching { parseCatalog(cachedFile.readText(Charsets.UTF_8)) }.getOrNull()
+            } else {
+                null
+            }
+            val bundledParsed = runCatching {
+                context.assets.open(BUNDLED_ASSET_NAME).bufferedReader(Charsets.UTF_8).use {
+                    parseCatalog(it.readText())
+                }
+            }.getOrNull()
+
+            // Prefer the cached remote catalog only if its version is at least as new as the bundled one
+            val chosen = when {
+                cachedParsed != null && bundledParsed != null ->
+                    if (cachedParsed.version >= bundledParsed.version) cachedParsed else bundledParsed
+                cachedParsed != null -> cachedParsed
+                bundledParsed != null -> bundledParsed
+                else -> null
+            }
+            if (chosen != null && chosen.models.isNotEmpty()) {
+                _modelsFlow.value = chosen.models
+                _filterChipsFlow.value = chosen.filterChips.ifEmpty { defaultChipList }
+            }
+            initialized = true
+        }
+    }
+
+    /**
+     * Fetches the latest remote `models.json`. Returns `true` if the catalog changed.
+     * Silently keeps the cached/bundled catalog on network errors or invalid payloads.
+     */
+    suspend fun refreshFromRemote(context: Context): Boolean = withContext(Dispatchers.IO) {
+        if (!initialized) initialize(context)
+        try {
+            val request = Request.Builder()
+                .url(REMOTE_CATALOG_URL)
+                .header("User-Agent", "unKeys/${BuildConfig.VERSION_NAME}")
+                .build()
+            httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@withContext false
+                val body = response.body.string()
+                if (body.isBlank() || body.length > 2_000_000) return@withContext false
+                val parsed = parseCatalog(body)
+                if (parsed.models.isEmpty()) return@withContext false
+
+                val cacheFile = File(context.filesDir, CACHE_FILE_NAME)
+                val tmpFile = File(context.filesDir, "$CACHE_FILE_NAME.tmp")
+                tmpFile.writeText(body, Charsets.UTF_8)
+                if (!tmpFile.renameTo(cacheFile)) {
+                    cacheFile.writeText(body, Charsets.UTF_8)
+                    tmpFile.delete()
+                }
+
+                val changed = parsed.models != _modelsFlow.value ||
+                    (parsed.filterChips.isNotEmpty() && parsed.filterChips != _filterChipsFlow.value)
+                _modelsFlow.value = parsed.models
+                if (parsed.filterChips.isNotEmpty()) {
+                    _filterChipsFlow.value = parsed.filterChips
+                }
+                changed
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun findById(id: String): ModelSpec? = _modelsFlow.value.firstOrNull { it.id == id }
+
+    private data class ParsedCatalog(
+        val version: Int,
+        val filterChips: List<String>,
+        val models: List<ModelSpec>,
     )
 
-    fun findById(id: String): ModelSpec? = models.firstOrNull { it.id == id }
+    private fun parseCatalog(json: String): ParsedCatalog {
+        val root = JSONObject(json)
+        val version = root.optInt("version", 1)
+        val chipsArr = root.optJSONArray("filterChips")
+        val chips = buildList {
+            if (chipsArr != null) {
+                for (i in 0 until chipsArr.length()) {
+                    val v = chipsArr.optString(i).trim()
+                    if (v.isNotEmpty()) add(v)
+                }
+            }
+        }
+        val modelsArr = root.optJSONArray("models") ?: JSONArray()
+        val parsed = mutableListOf<ModelSpec>()
+        val seenIds = HashSet<String>()
+        for (i in 0 until modelsArr.length()) {
+            val obj = modelsArr.optJSONObject(i) ?: continue
+            val spec = parseModel(obj) ?: continue
+            if (seenIds.add(spec.id)) {
+                parsed.add(spec)
+            }
+        }
+        return ParsedCatalog(version = version, filterChips = chips, models = parsed)
+    }
+
+    private fun parseModel(obj: JSONObject): ModelSpec? {
+        val minVersion = obj.optInt("minVersionCode", 1)
+        if (minVersion > BuildConfig.VERSION_CODE) return null
+
+        val familyName = obj.optString("family").trim().uppercase()
+        val family = ModelFamily.entries.firstOrNull { it.name == familyName } ?: return null
+
+        val id = obj.optString("id").trim()
+        val hfRepo = obj.optString("hfRepo").trim()
+        if (id.isEmpty() || hfRepo.isEmpty()) return null
+
+        val filesObj = obj.optJSONObject("files") ?: return null
+        val tokens = filesObj.optString("tokens").trim()
+        if (tokens.isEmpty()) return null
+        val files = ModelFiles(
+            tokens = tokens,
+            model = filesObj.optNullableString("model"),
+            encoder = filesObj.optNullableString("encoder"),
+            decoder = filesObj.optNullableString("decoder"),
+            joiner = filesObj.optNullableString("joiner"),
+            preprocessor = filesObj.optNullableString("preprocessor"),
+            uncachedDecoder = filesObj.optNullableString("uncachedDecoder"),
+            cachedDecoder = filesObj.optNullableString("cachedDecoder"),
+        )
+
+        val speed = ModelSpeed.entries.firstOrNull {
+            it.name == obj.optString("speed").trim().uppercase()
+        } ?: ModelSpeed.BALANCED
+        val accuracy = ModelAccuracy.entries.firstOrNull {
+            it.name == obj.optString("accuracy").trim().uppercase()
+        } ?: ModelAccuracy.GOOD
+
+        val filterLangs = buildSet {
+            val arr = obj.optJSONArray("filterLanguages")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val code = arr.optString(i).trim().lowercase()
+                    if (code.isNotEmpty()) add(code)
+                }
+            }
+        }
+
+        val displayName = obj.optString("displayName").trim().ifEmpty { id }
+        val shortName = obj.optString("shortName").trim().ifEmpty { displayName }
+
+        return ModelSpec(
+            id = id,
+            displayName = displayName,
+            shortName = shortName,
+            languagesLabel = obj.optString("languagesLabel").trim(),
+            filterLanguages = filterLangs,
+            speed = speed,
+            accuracy = accuracy,
+            author = obj.optString("author").trim(),
+            architecture = obj.optString("architecture").trim(),
+            descriptions = obj.optLocalizedMap("description"),
+            allLanguagesMap = obj.optLocalizedMap("allLanguages"),
+            languagesShortMap = obj.optObjectOrNull("languagesShort")?.toLocalizedMap(),
+            hasPunctuation = obj.optBoolean("hasPunctuation", true),
+            ramEstimateMb = obj.optInt("ramEstimateMb", 400).coerceAtLeast(50),
+            family = family,
+            hfRepo = hfRepo,
+            downloadSizeMb = obj.optInt("downloadSizeMb", 100).coerceAtLeast(1),
+            featureDim = obj.optInt("featureDim", 80).coerceIn(16, 256),
+            supportsLanguageSelection = obj.optBoolean("supportsLanguageSelection", false),
+            recommended = obj.optBoolean("recommended", false),
+            files = files,
+        )
+    }
+
+    private fun JSONObject.optNullableString(key: String): String? {
+        if (!has(key) || isNull(key)) return null
+        return optString(key).trim().ifEmpty { null }
+    }
+
+    private fun JSONObject.optObjectOrNull(key: String): JSONObject? =
+        if (has(key) && !isNull(key)) optJSONObject(key) else null
+
+    private fun JSONObject.optLocalizedMap(key: String): Map<String, String> {
+        val nested = optObjectOrNull(key)
+        if (nested != null) return nested.toLocalizedMap()
+        val raw = optNullableString(key) ?: return emptyMap()
+        return mapOf("en" to raw)
+    }
+
+    private fun JSONObject.toLocalizedMap(): Map<String, String> {
+        val map = LinkedHashMap<String, String>()
+        val keys = keys()
+        while (keys.hasNext()) {
+            val k = keys.next().trim().lowercase()
+            val v = optString(k).trim()
+            if (k.isNotEmpty() && v.isNotEmpty()) {
+                map[k] = v
+            }
+        }
+        return map
+    }
 }

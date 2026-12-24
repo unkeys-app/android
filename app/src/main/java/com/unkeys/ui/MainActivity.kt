@@ -238,6 +238,7 @@ private fun UnkeysRoot(activity: ComponentActivity, app: UnkeysApp) {
         ) { route ->
             when (route) {
                 0 -> OnboardingScreen(
+                    appLanguage = settings.appLanguage,
                     hasMicPermission = hasMicPermission,
                     isImeEnabled = isImeEnabled,
                     hasNotifPermission = hasNotifPermission,
@@ -457,6 +458,7 @@ private fun UnkeysRoot(activity: ComponentActivity, app: UnkeysApp) {
                                         },
                                         onWhisperLanguage = { lang -> scope.launch { app.settingsStore.setWhisperLanguage(lang) } },
                                         onSenseVoiceLanguage = { lang -> scope.launch { app.settingsStore.setSenseVoiceLanguage(lang) } },
+                                        onCanaryLanguage = { lang -> scope.launch { app.settingsStore.setCanaryLanguage(lang) } },
                                         onIdleUnload = { m -> scope.launch { app.settingsStore.setIdleUnloadMinutes(m) } },
                                         onHaptics = { e -> scope.launch { app.settingsStore.setHapticsEnabled(e) } },
                                         onAutoSpace = { e -> scope.launch { app.settingsStore.setAutoSpace(e) } },
@@ -658,15 +660,17 @@ private fun ModelsTabContent(
     var pendingDeleteModel by remember { mutableStateOf<ModelSpec?>(null) }
     var selectedLangFilter by remember { mutableStateOf<String?>(null) }
     var showFilterBar by remember { mutableStateOf(false) }
-    val filteredModels = remember(selectedLangFilter) {
+    val catalogModels by ModelCatalog.modelsFlow.collectAsState()
+    val catalogChips by ModelCatalog.filterChipsFlow.collectAsState()
+    val filteredModels = remember(selectedLangFilter, catalogModels) {
         val code = selectedLangFilter?.lowercase()
-        if (code == null) ModelCatalog.models
-        else ModelCatalog.models.filter { code in it.filterLanguages }
+        if (code == null) catalogModels
+        else catalogModels.filter { code in it.filterLanguages }
     }
-    val effectiveActiveId = remember(settings.activeModelId, downloadedIds) {
+    val effectiveActiveId = remember(settings.activeModelId, downloadedIds, catalogModels) {
         when {
             settings.activeModelId.isNotEmpty() && settings.activeModelId in downloadedIds -> settings.activeModelId
-            else -> ModelCatalog.models.firstOrNull { it.id in downloadedIds }?.id.orEmpty()
+            else -> catalogModels.firstOrNull { it.id in downloadedIds }?.id.orEmpty()
         }
     }
     val cardColor = if (isSystemInDarkTheme()) {
@@ -854,7 +858,7 @@ private fun ModelsTabContent(
                         selected = selectedLangFilter == null,
                         onClick = { selectedLangFilter = null },
                     )
-                    ModelCatalog.filterChips.forEach { lang ->
+                    catalogChips.forEach { lang ->
                         MinimalFilterTab(
                             label = lang,
                             selected = selectedLangFilter == lang,
@@ -906,6 +910,7 @@ private fun ModelsTabContent(
     detailModel?.let { spec ->
         ModelDetailSheet(
             spec = spec,
+            appLanguage = settings.appLanguage,
             isDownloaded = spec.id in downloadedIds,
             isActive = spec.id == effectiveActiveId,
             downloadState = downloadStates[spec.id] ?: ModelDownloadState.Idle,
@@ -979,6 +984,7 @@ private fun MinimalFilterTab(
 @Composable
 internal fun ModelDetailSheet(
     spec: ModelSpec,
+    appLanguage: String,
     isDownloaded: Boolean,
     isActive: Boolean,
     downloadState: ModelDownloadState,
@@ -1018,7 +1024,7 @@ internal fun ModelDetailSheet(
                     style = MaterialTheme.typography.headlineSmall,
                 )
                 Text(
-                    text = stringResource(spec.descriptionRes),
+                    text = spec.localizedDescription(appLanguage),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1034,7 +1040,9 @@ internal fun ModelDetailSheet(
                     SheetDivider()
                     DetailRow(stringResource(R.string.model_detail_arch), spec.architecture)
                     SheetDivider()
-                    if (spec.languagesShortRes != null) {
+                    val shortLangs = spec.localizedLanguagesShort(appLanguage)
+                    val allLangs = spec.localizedAllLanguages(appLanguage)
+                    if (shortLangs != null) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1049,7 +1057,7 @@ internal fun ModelDetailSheet(
                                 modifier = Modifier.weight(1f),
                             )
                             Text(
-                                text = stringResource(spec.languagesShortRes),
+                                text = shortLangs,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
@@ -1063,7 +1071,7 @@ internal fun ModelDetailSheet(
                     } else {
                         DetailRow(
                             stringResource(R.string.model_detail_languages),
-                            stringResource(spec.allLanguagesRes),
+                            allLangs,
                         )
                     }
                     SheetDivider()
@@ -1193,17 +1201,19 @@ internal fun ModelDetailSheet(
     }
 
     if (showLanguagesDialog) {
+        val shortLangs = spec.localizedLanguagesShort(appLanguage)
+        val allLangs = spec.localizedAllLanguages(appLanguage)
         AlertDialog(
             onDismissRequest = { showLanguagesDialog = false },
             title = {
                 Text(
-                    text = "${spec.displayName} · ${stringResource(spec.languagesShortRes ?: spec.allLanguagesRes)}",
+                    text = "${spec.displayName} · ${shortLangs ?: allLangs}",
                 )
             },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text(
-                        text = stringResource(spec.allLanguagesRes),
+                        text = allLangs,
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }

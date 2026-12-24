@@ -260,6 +260,7 @@
     <string name="setting_history_enabled">Сохранять историю диктовок</string>
     <string name="setting_clipboard_history_enabled">История буфера обмена</string>
     <string name="setting_sensevoice_language">Язык SenseVoice</string>
+    <string name="setting_canary_language">Язык Canary</string>
     <string name="history_disabled_hint">Сохранение истории диктовок отключено в настройках.</string>
     <string name="history_search_placeholder">Поиск по истории…</string>
     <string name="history_search_empty">Ничего не найдено</string>

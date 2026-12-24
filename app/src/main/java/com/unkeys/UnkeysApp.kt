@@ -4,6 +4,7 @@ import android.app.Application
 import com.unkeys.data.Analytics
 import com.unkeys.data.ClipboardHistoryStore
 import com.unkeys.data.HistoryStore
+import com.unkeys.data.ModelCatalog
 import com.unkeys.data.ModelManager
 import com.unkeys.data.SettingsStore
 import com.unkeys.stt.SherpaOnnxEngine
@@ -33,12 +34,23 @@ class UnkeysApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        ModelCatalog.initialize(this)
         settingsStore = SettingsStore(this)
         historyStore = HistoryStore(this)
         clipboardStore = ClipboardHistoryStore(this)
         modelManager = ModelManager(this, appScope) { latestAppLanguage }
         sttEngine = SherpaOnnxEngine()
         analytics = Analytics(appScope, settingsStore)
+        appScope.launch {
+            val now = System.currentTimeMillis()
+            val twelveHoursMs = 12L * 60L * 60L * 1000L
+            if (now - settingsStore.getLastCatalogCheckMs() >= twelveHoursMs) {
+                settingsStore.setLastCatalogCheckMs(now)
+                if (ModelCatalog.refreshFromRemote(this@UnkeysApp)) {
+                    modelManager.refreshDownloaded()
+                }
+            }
+        }
         appScope.launch {
             settingsStore.settingsFlow.collect { s ->
                 latestAppLanguage = s.appLanguage

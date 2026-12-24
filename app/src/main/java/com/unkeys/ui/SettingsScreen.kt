@@ -79,6 +79,7 @@ fun SettingsTabContent(
     onAppLanguage: (String) -> Unit,
     onWhisperLanguage: (String) -> Unit,
     onSenseVoiceLanguage: (String) -> Unit,
+    onCanaryLanguage: (String) -> Unit,
     onIdleUnload: (Int) -> Unit,
     onHaptics: (Boolean) -> Unit,
     onAutoSpace: (Boolean) -> Unit,
@@ -100,6 +101,7 @@ fun SettingsTabContent(
     var showAppLangDialog by remember { mutableStateOf(false) }
     var showWhisperLangDialog by remember { mutableStateOf(false) }
     var showSenseVoiceLangDialog by remember { mutableStateOf(false) }
+    var showCanaryLangDialog by remember { mutableStateOf(false) }
     var showMicDialog by remember { mutableStateOf(false) }
     var showUnloadDialog by remember { mutableStateOf(false) }
     var showUpdateDialog by remember { mutableStateOf(false) }
@@ -134,6 +136,11 @@ fun SettingsTabContent(
     val senseVoiceLangLabel = SpeechLanguages.labelFor(
         code = settings.senseVoiceLanguage,
         list = SpeechLanguages.senseVoiceLanguages,
+        autoLabel = autoLabel,
+    )
+    val canaryLangLabel = SpeechLanguages.labelFor(
+        code = SpeechLanguages.sanitizeForCanary(settings.canaryLanguage),
+        list = SpeechLanguages.canaryLanguages,
         autoLabel = autoLabel,
     )
     val unloadLabel = if (settings.idleUnloadMinutes == 0) {
@@ -333,6 +340,12 @@ fun SettingsTabContent(
                 title = stringResource(R.string.setting_sensevoice_language),
                 value = senseVoiceLangLabel,
                 onClick = { showSenseVoiceLangDialog = true },
+            )
+            RowDivider()
+            ClickableRow(
+                title = stringResource(R.string.setting_canary_language),
+                value = canaryLangLabel,
+                onClick = { showCanaryLangDialog = true },
             )
             RowDivider()
             ClickableRow(
@@ -537,6 +550,19 @@ fun SettingsTabContent(
                 showSenseVoiceLangDialog = false
             },
             onDismiss = { showSenseVoiceLangDialog = false },
+        )
+    }
+
+    if (showCanaryLangDialog) {
+        OptionDialog(
+            title = stringResource(R.string.setting_canary_language),
+            options = SpeechLanguages.canaryLanguages.map { it.code to it.label },
+            selected = SpeechLanguages.sanitizeForCanary(settings.canaryLanguage),
+            onSelect = {
+                onCanaryLanguage(it)
+                showCanaryLangDialog = false
+            },
+            onDismiss = { showCanaryLangDialog = false },
         )
     }
 

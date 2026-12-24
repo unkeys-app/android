@@ -66,6 +66,13 @@ object SpeechLanguages {
         SpeechLanguage("yue", "粵語"),
     )
 
+    val canaryLanguages: List<SpeechLanguage> = listOf(
+        SpeechLanguage("en", "English"),
+        SpeechLanguage("es", "Español"),
+        SpeechLanguage("de", "Deutsch"),
+        SpeechLanguage("fr", "Français"),
+    )
+
     fun labelFor(code: String, list: List<SpeechLanguage>, autoLabel: String): String {
         if (code.isBlank()) return autoLabel
         return list.firstOrNull { it.code == code }?.label ?: code.uppercase()
@@ -79,5 +86,10 @@ object SpeechLanguages {
     fun sanitizeForSenseVoice(code: String): String {
         val clean = code.trim().lowercase()
         return if (clean.isEmpty() || senseVoiceLanguages.any { it.code == clean }) clean else ""
+    }
+
+    fun sanitizeForCanary(code: String): String {
+        val clean = code.trim().lowercase()
+        return if (canaryLanguages.any { it.code == clean }) clean else "en"
     }
 }

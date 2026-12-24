@@ -233,6 +233,7 @@
     <string name="setting_history_enabled">Diktatverlauf speichern</string>
     <string name="setting_clipboard_history_enabled">Zwischenablageverlauf</string>
     <string name="setting_sensevoice_language">SenseVoice-Sprache</string>
+    <string name="setting_canary_language">Canary-Sprache</string>
     <string name="history_disabled_hint">Der Diktatverlauf ist in den Einstellungen deaktiviert.</string>
     <string name="history_search_placeholder">Verlauf durchsuchen…</string>
     <string name="history_search_empty">Nichts gefunden</string>

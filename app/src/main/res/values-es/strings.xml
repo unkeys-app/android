@@ -233,6 +233,7 @@
     <string name="setting_history_enabled">Guardar historial de dictados</string>
     <string name="setting_clipboard_history_enabled">Historial del portapapeles</string>
     <string name="setting_sensevoice_language">Idioma de SenseVoice</string>
+    <string name="setting_canary_language">Idioma de Canary</string>
     <string name="history_disabled_hint">El historial de dictados está desactivado en Ajustes.</string>
     <string name="history_search_placeholder">Buscar en el historial…</string>
     <string name="history_search_empty">Sin resultados</string>

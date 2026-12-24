@@ -1,9 +1,11 @@
 package com.unkeys.stt
 
 import com.k2fsa.sherpa.onnx.FeatureConfig
+import com.k2fsa.sherpa.onnx.OfflineCanaryModelConfig
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineMoonshineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineNemoEncDecCtcModelConfig
+import com.k2fsa.sherpa.onnx.OfflineOmnilingualAsrCtcModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig
@@ -104,6 +106,33 @@ class SherpaOnnxEngine : SttEngine {
                     numThreads = config.numThreads,
                     provider = "cpu",
                     modelType = "sense_voice",
+                    debug = false,
+                )
+
+                ModelFamily.CANARY -> {
+                    val lang = SpeechLanguages.sanitizeForCanary(config.language)
+                    OfflineModelConfig(
+                        canary = OfflineCanaryModelConfig(
+                            encoder = path(files.encoder),
+                            decoder = path(files.decoder),
+                            srcLang = lang,
+                            tgtLang = lang,
+                            usePnc = true,
+                        ),
+                        tokens = path(files.tokens),
+                        numThreads = config.numThreads,
+                        provider = "cpu",
+                        debug = false,
+                    )
+                }
+
+                ModelFamily.OMNILINGUAL_CTC -> OfflineModelConfig(
+                    omnilingual = OfflineOmnilingualAsrCtcModelConfig(
+                        model = path(files.model),
+                    ),
+                    tokens = path(files.tokens),
+                    numThreads = config.numThreads,
+                    provider = "cpu",
                     debug = false,
                 )
             }

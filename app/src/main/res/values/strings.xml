@@ -260,6 +260,7 @@
     <string name="setting_history_enabled">Save dictation history</string>
     <string name="setting_clipboard_history_enabled">Clipboard history</string>
     <string name="setting_sensevoice_language">SenseVoice language</string>
+    <string name="setting_canary_language">Canary language</string>
     <string name="history_disabled_hint">Dictation history is turned off in Settings.</string>
     <string name="history_search_placeholder">Search history…</string>
     <string name="history_search_empty">Nothing found</string>

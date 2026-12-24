@@ -1784,6 +1784,7 @@ class UnkeysImeService : InputMethodService() {
     private fun resolveModelLanguage(spec: ModelSpec, s: UnkeysSettings): String = when (spec.family) {
         ModelFamily.WHISPER -> s.whisperLanguage
         ModelFamily.SENSE_VOICE -> s.senseVoiceLanguage
+        ModelFamily.CANARY -> s.canaryLanguage
         else -> ""
     }
 
@@ -1990,10 +1991,14 @@ class UnkeysImeService : InputMethodService() {
     }
 
     private fun showFloatingPill(text: String, showCancel: Boolean, showUndo: Boolean = false) {
+        val hasAction = showCancel || showUndo
+        val d = resources.displayMetrics.density
         statusText?.text = text
         cancelRecordButton?.visibility = if (showCancel) View.VISIBLE else View.GONE
         undoDictationButton?.visibility = if (showUndo && !showCancel) View.VISIBLE else View.GONE
         floatingStatusBar?.let { pill ->
+            pill.setPaddingRelative((16 * d).toInt(), 0, ((if (hasAction) 8 else 16) * d).toInt(), 0)
+            pill.requestLayout()
             pill.animate().cancel()
             if (pill.visibility != View.VISIBLE) {
                 pill.alpha = 0f

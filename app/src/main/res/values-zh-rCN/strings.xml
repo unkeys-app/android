@@ -233,6 +233,7 @@
     <string name="setting_history_enabled">保存听写历史</string>
     <string name="setting_clipboard_history_enabled">剪贴板历史</string>
     <string name="setting_sensevoice_language">SenseVoice 语言</string>
+    <string name="setting_canary_language">Canary 语言</string>
     <string name="history_disabled_hint">听写历史已在设置中关闭。</string>
     <string name="history_search_placeholder">搜索历史…</string>
     <string name="history_search_empty">未找到匹配项</string>

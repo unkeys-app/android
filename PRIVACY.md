@@ -17,7 +17,7 @@ Last updated: December 23, 2026
 ## Network Usage
 Internet access (`android.permission.INTERNET`) is used only for:
 1. Downloading speech recognition models from Hugging Face (`huggingface.co`).
-2. Checking for or downloading app updates from GitHub Releases (`github.com`).
+2. Fetching the remote model catalog JSON from GitHub Pages (`unkeys-app.github.io/website/models.json`) and checking for or downloading app updates from GitHub Releases (`github.com`).
 3. Sending anonymous usage statistics to PostHog Cloud (if enabled in Settings and configured at build time).
 
 ## Permissions

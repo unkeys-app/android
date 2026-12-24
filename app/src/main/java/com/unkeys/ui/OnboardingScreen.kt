@@ -44,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,6 +74,7 @@ private const val TOTAL_STEPS = 5
 
 @Composable
 fun OnboardingScreen(
+    appLanguage: String,
     hasMicPermission: Boolean,
     isImeEnabled: Boolean,
     hasNotifPermission: Boolean,
@@ -98,6 +100,7 @@ fun OnboardingScreen(
             )
         }
     }
+    val catalogModels by ModelCatalog.modelsFlow.collectAsState()
     var prevMic by remember { mutableStateOf(hasMicPermission) }
     var prevIme by remember { mutableStateOf(isImeEnabled) }
     var prevNotif by remember { mutableStateOf(hasNotifPermission) }
@@ -105,7 +108,7 @@ fun OnboardingScreen(
         mutableStateOf(
             downloadStates.entries.firstOrNull { it.value is ModelDownloadState.Downloading }?.key
                 ?: downloadedIds.firstOrNull()
-                ?: ModelCatalog.models.first().id,
+                ?: catalogModels.firstOrNull()?.id.orEmpty(),
         )
     }
     var cancelledModelId by remember { mutableStateOf<String?>(null) }
@@ -130,7 +133,7 @@ fun OnboardingScreen(
         prevNotif = hasNotifPermission
     }
 
-    val selectedSpec = ModelCatalog.findById(selectedModelId) ?: ModelCatalog.models.first()
+    val selectedSpec = catalogModels.firstOrNull { it.id == selectedModelId } ?: catalogModels.first()
     val rawDlState = downloadStates[selectedSpec.id] ?: ModelDownloadState.Idle
     // Reset local optimistic cancel latch once the store reflects Idle/Error
     LaunchedEffect(rawDlState, selectedSpec.id) {
@@ -264,6 +267,7 @@ fun OnboardingScreen(
                         )
 
                         3 -> ModelStepBody(
+                            models = catalogModels,
                             selectedModelId = selectedModelId,
                             downloadedIds = downloadedIds,
                             downloadStates = downloadStates,
@@ -509,6 +513,7 @@ fun OnboardingScreen(
             }
             ModelDetailSheet(
                 spec = spec,
+                appLanguage = appLanguage,
                 isDownloaded = spec.id in downloadedIds,
                 isActive = spec.id == selectedModelId,
                 downloadState = sheetDlState,
@@ -578,6 +583,7 @@ private fun IllustratedStepBody(
 
 @Composable
 private fun ModelStepBody(
+    models: List<ModelSpec>,
     selectedModelId: String,
     downloadedIds: Set<String>,
     downloadStates: Map<String, ModelDownloadState>,
@@ -612,7 +618,7 @@ private fun ModelStepBody(
             color = cardColor,
         ) {
             Column {
-                ModelCatalog.models.forEachIndexed { index, spec ->
+                models.forEachIndexed { index, spec ->
                     val isSelected = spec.id == selectedModelId
                     val isDownloaded = spec.id in downloadedIds
                     val isBusy = downloadStates[spec.id] is ModelDownloadState.Downloading
@@ -679,7 +685,7 @@ private fun ModelStepBody(
                             )
                         }
                     }
-                    if (index < ModelCatalog.models.lastIndex) {
+                    if (index < models.lastIndex) {
                         HorizontalDivider(
                             modifier = Modifier.padding(start = 52.dp, end = 16.dp),
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),

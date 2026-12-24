@@ -1,34 +1,53 @@
+<div align="center">
+
+<img src="assets/icon.png" alt="unKeys icon" width="88" height="88" />
+
 # unKeys
 
-Minimalist Android **voice input** IME with **100% offline local speech recognition**, powered by [`sherpa-onnx`](https://github.com/k2-fsa/sherpa-onnx).
+**Minimalist voice-only keyboard for Android. 100% offline.**
+
+Powered by [`sherpa-onnx`](https://github.com/k2-fsa/sherpa-onnx) — audio never leaves your device.
+
+[![Release](https://img.shields.io/github/v/release/unkeys-app/android?style=flat-square&color=111111&label=release)](https://github.com/unkeys-app/android/releases/latest)
+[![Android](https://img.shields.io/badge/Android-8.0%2B%20%7C%20arm64-111111?style=flat-square)](https://github.com/unkeys-app/android/releases/latest)
+[![License](https://img.shields.io/github/license/unkeys-app/android?style=flat-square&color=111111)](LICENSE)
+
+[Download](https://github.com/unkeys-app/android/releases/latest) · [Privacy](https://unkeys-app.github.io/website/privacy.html) · [Terms](https://unkeys-app.github.io/website/terms.html) · [Licenses](https://unkeys-app.github.io/website/licenses.html)
+
+</div>
+
+---
 
 ## Features
-- **Pure voice-only IME:** customizable grid layout with drag-to-swap, edge-handle resizing, panel height control, punctuation keys (`, . ? ! : ; - "`), `Undo`, space cursor trackpad, and swipe-to-delete-word Backspace.
-- **100% offline STT:** choose and download open-weight models directly from Hugging Face (`GigaAM v4/v3`, `Parakeet TDT v3/v2`, `SenseVoice Small`, `Moonshine Base/Tiny`, `Whisper Tiny/Base/Small`) with background foreground-service progress notifications.
-- **Smart dictation UX:** hold-to-talk with drag-to-cancel, one-tap Undo after committing, smart capitalization by cursor context, auto-space, optional auto-switch back to your previous keyboard, and silence/hallucination filtering.
-- **Language selection:** curated recognition language selector for `Whisper` (45 languages) and `SenseVoice` (5 languages), plus automatic language detection.
-- **Privacy-first local history & clipboard:** in-panel and in-app dictation history with search, pin, share, and delete; local clipboard history with pin support and automatic filtering of `EXTRA_IS_SENSITIVE` clips on Android 13+. Both histories can be turned off in Settings.
-- **Text rules:** separate word replacements and regex/formatting rules with live preview and templates.
-- **App updates:** optional in-app check against GitHub Releases with SHA-256 verification when a digest is published.
-- **Quick Settings tile & localized UI:** switch to unKeys from anywhere; UI localized in English, Russian, Spanish, German, French, and Simplified Chinese.
 
-## Privacy & Legal
-- [Privacy Policy](https://unkeys-app.github.io/website/privacy.html) ([PRIVACY.md](PRIVACY.md))
-- [Terms of Use](https://unkeys-app.github.io/website/terms.html)
-- [Open-source Licenses](https://unkeys-app.github.io/website/licenses.html)
+- **Offline speech recognition** — curated open-weight models downloaded from Hugging Face (`GigaAM`, `Canary`, `Parakeet`, `Fun-ASR Nano`, `SenseVoice`, `Moonshine`, `Omnilingual`, `Whisper`), updated remotely via `models.json`.
+- **Voice-first keyboard** — customizable grid with drag-and-swap, resize handles, panel height slider, punctuation keys, `Undo`, space trackpad, and swipe-to-delete-word Backspace.
+- **Fast dictation UX** — hold-to-talk with drag-to-cancel, smart casing, auto-space, silence filtering, and optional auto-switch back to your previous keyboard.
+- **Text rules** — word replacements and regex rules with live preview.
+- **Local history & clipboard** — searchable history with pin/share/delete and Android 13+ sensitive-clip filtering. Both can be disabled.
+- **In-app updates** — optional GitHub Releases check with SHA-256 verification.
+- **Quick Settings tile** — switch to unKeys from anywhere. UI available in EN, RU, ES, DE, FR, and ZH.
 
-Audio never leaves your device.
+## Install
 
-## Download
-Grab the latest APK from [GitHub Releases](https://github.com/unkeys-app/android/releases/latest) (**Android 8.0+, `arm64-v8a` only**).
+Download the latest APK from [GitHub Releases](https://github.com/unkeys-app/android/releases/latest).  
+Requires **Android 8.0+** (`arm64-v8a`).
 
-## Build from source
+## Build
+
 1. Install Android Studio (SDK 37, JDK 17+).
-2. Download `sherpa-onnx-2.0.4.aar` from [k2-fsa/sherpa-onnx releases](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4) into `app/libs/`.
-3. Build:
-   ```powershell
-   .\gradlew.bat assembleRelease
-   ```
+2. Download `sherpa-onnx-2.0.4.aar` from [sherpa-onnx releases](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4) into `app/libs/`.
+3. Build the release APK:
+
+```powershell
+.\gradlew.bat assembleRelease
+```
+
+## Privacy
+
+Speech recognition runs locally on your device. Audio is never uploaded.  
+See [PRIVACY.md](PRIVACY.md) for details.
 
 ## License
-Licensed under the [MIT License](LICENSE). Third-party libraries and speech models retain their respective upstream licenses.
+
+[MIT](LICENSE) — third-party libraries and speech models retain their upstream licenses.
