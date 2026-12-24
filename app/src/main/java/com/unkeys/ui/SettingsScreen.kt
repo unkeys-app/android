@@ -418,6 +418,32 @@ fun SettingsTabContent(
             )
         }
 
+        Spacer(Modifier.height(16.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val footerStyle = MaterialTheme.typography.bodySmall
+            val footerColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+            Text(
+                text = "unKeys v${BuildConfig.VERSION_NAME} · ",
+                style = footerStyle,
+                color = footerColor,
+            )
+            Text(
+                text = "qumeqa",
+                style = footerStyle,
+                color = footerColor,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .clickable { openUrl(context, "https://github.com/qumeqa") }
+                    .padding(horizontal = 2.dp, vertical = 2.dp),
+            )
+        }
+
         Spacer(Modifier.height(104.dp))
     }
 

@@ -25,6 +25,13 @@ val GeistFontFamily = FontFamily(
     Font(R.font.geist_bold, FontWeight.Bold),
 )
 
+val GeistMonoFontFamily = FontFamily(
+    Font(R.font.geist_mono_regular, FontWeight.Normal),
+    Font(R.font.geist_mono_medium, FontWeight.Medium),
+    Font(R.font.geist_mono_semibold, FontWeight.SemiBold),
+    Font(R.font.geist_mono_bold, FontWeight.Bold),
+)
+
 // Standard Material 3 type scale tuned cleanly for Geist
 val GeistTypography = Typography(
     displaySmall = TextStyle(

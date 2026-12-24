@@ -35,6 +35,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -108,6 +109,7 @@ fun OnboardingScreen(
         )
     }
     var cancelledModelId by remember { mutableStateOf<String?>(null) }
+    var detailModel by remember { mutableStateOf<ModelSpec?>(null) }
 
     LaunchedEffect(hasMicPermission) {
         if (pagerState.currentPage == 0 && !prevMic && hasMicPermission) {
@@ -267,6 +269,7 @@ fun OnboardingScreen(
                             downloadStates = downloadStates,
                             cardColor = cardColor,
                             onSelect = { selectedModelId = it },
+                            onShowInfo = { detailModel = it },
                         )
 
                         else -> IllustratedStepBody(
@@ -496,6 +499,36 @@ fun OnboardingScreen(
                 }
             }
         }
+
+        detailModel?.let { spec ->
+            val rawState = downloadStates[spec.id] ?: ModelDownloadState.Idle
+            val sheetDlState = if (cancelledModelId == spec.id && rawState is ModelDownloadState.Downloading) {
+                ModelDownloadState.Idle
+            } else {
+                rawState
+            }
+            ModelDetailSheet(
+                spec = spec,
+                isDownloaded = spec.id in downloadedIds,
+                isActive = spec.id == selectedModelId,
+                downloadState = sheetDlState,
+                onDownload = {
+                    cancelledModelId = null
+                    selectedModelId = spec.id
+                    onDownloadModel(spec) {
+                        onSelectModel(spec.id)
+                        goToStep(4)
+                    }
+                    detailModel = null
+                },
+                onCancel = {
+                    cancelledModelId = spec.id
+                    onCancelDownload(spec.id)
+                },
+                onSelect = { selectedModelId = spec.id },
+                onDismiss = { detailModel = null },
+            )
+        }
     }
 }
 
@@ -550,6 +583,7 @@ private fun ModelStepBody(
     downloadStates: Map<String, ModelDownloadState>,
     cardColor: androidx.compose.ui.graphics.Color,
     onSelect: (String) -> Unit,
+    onShowInfo: (ModelSpec) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -613,24 +647,35 @@ private fun ModelStepBody(
                         }
                         val dlState = downloadStates[spec.id]
                         if (dlState is ModelDownloadState.Downloading) {
-                            Spacer(Modifier.width(8.dp))
+                            Spacer(Modifier.width(4.dp))
                             CircularProgressIndicator(
                                 progress = { dlState.progress },
                                 modifier = Modifier
-                                    .padding(end = 6.dp)
+                                    .padding(end = 2.dp)
                                     .size(20.dp),
                                 strokeWidth = 2.2.dp,
                                 gapSize = 0.dp,
                             )
                         } else if (isDownloaded) {
-                            Spacer(Modifier.width(8.dp))
+                            Spacer(Modifier.width(4.dp))
                             Icon(
                                 painter = painterResource(R.drawable.ic_ui_check),
                                 contentDescription = stringResource(R.string.badge_downloaded),
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
-                                    .padding(end = 6.dp)
+                                    .padding(end = 2.dp)
                                     .size(20.dp),
+                            )
+                        }
+                        IconButton(
+                            onClick = { onShowInfo(spec) },
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_ui_info),
+                                contentDescription = spec.displayName,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                     }

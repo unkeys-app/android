@@ -33,7 +33,7 @@ enum class ImeKeyType {
 
     val defaultRowSpan: Int
         get() = when (this) {
-            MIC -> 2
+            MIC -> 4
             else -> 1
         }
 
@@ -88,7 +88,7 @@ object ImeLayoutConfig {
     fun defaultItems(): List<ImeKeyItem> = listOf(
         ImeKeyItem(ImeKeyType.MENU, col = 0, row = 0, colSpan = 1, rowSpan = 1),
         ImeKeyItem(ImeKeyType.PERIOD, col = 6, row = 0, colSpan = 1, rowSpan = 1),
-        ImeKeyItem(ImeKeyType.MIC, col = 2, row = 1, colSpan = 3, rowSpan = 2),
+        ImeKeyItem(ImeKeyType.MIC, col = 2, row = 0, colSpan = 3, rowSpan = 4),
         ImeKeyItem(ImeKeyType.COMMA, col = 6, row = 1, colSpan = 1, rowSpan = 1),
         ImeKeyItem(ImeKeyType.QUOTE, col = 0, row = 3, colSpan = 1, rowSpan = 1),
         ImeKeyItem(ImeKeyType.ENTER, col = 6, row = 3, colSpan = 1, rowSpan = 1),

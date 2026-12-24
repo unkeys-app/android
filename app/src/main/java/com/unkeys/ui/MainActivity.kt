@@ -977,7 +977,7 @@ private fun MinimalFilterTab(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ModelDetailSheet(
+internal fun ModelDetailSheet(
     spec: ModelSpec,
     isDownloaded: Boolean,
     isActive: Boolean,
@@ -985,7 +985,7 @@ private fun ModelDetailSheet(
     onDownload: () -> Unit,
     onCancel: () -> Unit,
     onSelect: () -> Unit,
-    onDelete: () -> Unit,
+    onDelete: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -1157,14 +1157,16 @@ private fun ModelDetailSheet(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            OutlinedButton(
-                                onClick = onDelete,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(50.dp),
-                                shape = RoundedCornerShape(16.dp),
-                            ) {
-                                Text(stringResource(R.string.model_action_delete))
+                            if (onDelete != null) {
+                                OutlinedButton(
+                                    onClick = onDelete,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(50.dp),
+                                    shape = RoundedCornerShape(16.dp),
+                                ) {
+                                    Text(stringResource(R.string.model_action_delete))
+                                }
                             }
                             Button(
                                 onClick = {

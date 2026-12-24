@@ -470,6 +470,7 @@ fun LayoutEditorScreen(
                                             strideXPx = strideXPx,
                                             strideYPx = strideYPx,
                                             latestLayout = workingLayout,
+                                            haloColor = cardColor,
                                             onLayoutChange = latestCommit,
                                             onSnap = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
                                             modifier = Modifier
@@ -482,6 +483,7 @@ fun LayoutEditorScreen(
                                             strideXPx = strideXPx,
                                             strideYPx = strideYPx,
                                             latestLayout = workingLayout,
+                                            haloColor = cardColor,
                                             onLayoutChange = latestCommit,
                                             onSnap = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
                                             modifier = Modifier
@@ -494,6 +496,7 @@ fun LayoutEditorScreen(
                                             strideXPx = strideXPx,
                                             strideYPx = strideYPx,
                                             latestLayout = workingLayout,
+                                            haloColor = cardColor,
                                             onLayoutChange = latestCommit,
                                             onSnap = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
                                             modifier = Modifier
@@ -506,6 +509,7 @@ fun LayoutEditorScreen(
                                             strideXPx = strideXPx,
                                             strideYPx = strideYPx,
                                             latestLayout = workingLayout,
+                                            haloColor = cardColor,
                                             onLayoutChange = latestCommit,
                                             onSnap = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
                                             modifier = Modifier
@@ -686,7 +690,7 @@ fun LayoutEditorScreen(
                                 )
                                 Text(
                                     text = stringResource(R.string.layout_editor_dp, workingLayout.heightDp),
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GeistMonoFontFamily),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
@@ -918,7 +922,7 @@ private fun StepperRow(
         }
         Text(
             text = valueText,
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.titleSmall.copy(fontFamily = GeistMonoFontFamily),
             modifier = Modifier.padding(horizontal = 12.dp),
         )
         FilledTonalIconButton(
@@ -938,15 +942,16 @@ private fun ResizeHandle(
     strideXPx: Float,
     strideYPx: Float,
     latestLayout: ImeLayoutData,
+    haloColor: Color,
     onLayoutChange: (ImeLayoutData) -> Unit,
     onSnap: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val isVerticalBar = edge == ResizeEdge.LEFT || edge == ResizeEdge.RIGHT
-    val touchW = if (isVerticalBar) 24.dp else 36.dp
-    val touchH = if (isVerticalBar) 36.dp else 24.dp
-    val pillW = if (isVerticalBar) 5.dp else 22.dp
-    val pillH = if (isVerticalBar) 22.dp else 5.dp
+    val touchW = if (isVerticalBar) 24.dp else 32.dp
+    val touchH = if (isVerticalBar) 32.dp else 24.dp
+    val pillW = if (isVerticalBar) 4.dp else 14.dp
+    val pillH = if (isVerticalBar) 14.dp else 4.dp
     val offsetX = when (edge) {
         ResizeEdge.LEFT -> (-11).dp
         ResizeEdge.RIGHT -> 11.dp
@@ -1016,11 +1021,18 @@ private fun ResizeHandle(
     ) {
         Box(
             modifier = Modifier
-                .size(pillW, pillH)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary)
-                .border(1.5.dp, MaterialTheme.colorScheme.surfaceContainerLowest, CircleShape),
-        )
+                .background(haloColor)
+                .padding(2.5.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(pillW, pillH)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary),
+            )
+        }
     }
 }
 
