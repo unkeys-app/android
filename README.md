@@ -1,5 +1,3 @@
-<div align="center">
-
 <img src="assets/icon.png" alt="unKeys icon" width="88" height="88" />
 
 # unKeys
@@ -13,8 +11,6 @@ Powered by [`sherpa-onnx`](https://github.com/k2-fsa/sherpa-onnx) — audio neve
 [![License](https://img.shields.io/github/license/unkeys-app/android?style=flat-square&color=111111)](LICENSE)
 
 [Download](https://github.com/unkeys-app/android/releases/latest) · [Privacy](https://unkeys-app.github.io/website/privacy.html) · [Terms](https://unkeys-app.github.io/website/terms.html) · [Licenses](https://unkeys-app.github.io/website/licenses.html)
-
-</div>
 
 ---
 
