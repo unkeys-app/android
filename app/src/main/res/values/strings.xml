@@ -280,4 +280,22 @@
     <string name="onboarding_notif_subtitle">Shows progress when downloading speech models in the background.</string>
     <string name="onboarding_settings_title">Make it yours</string>
     <string name="onboarding_settings_subtitle">In Settings you can customize the panel layout, add punctuation keys, set up text rules, smart capitalization, and microphone routing.</string>
+
+    <!-- Language switcher, Backup -->
+    <string name="ime_menu_language">Language</string>
+    <string name="ime_dialog_select_language">Recognition language</string>
+    <string name="ime_language_unsupported_short">Unsupported</string>
+    <string name="ime_language_model_required_msg">“%1$s” doesn’t support language selection. Select or install a compatible model:</string>
+    <string name="ime_language_no_model_msg">Install a model that supports language selection:</string>
+    <string name="ime_language_action_select">Use</string>
+    <string name="ime_language_action_install">Install</string>
+    <string name="layout_key_language">Language</string>
+    <string name="cd_language">Language</string>
+    <string name="setting_export_backup">Export settings &amp; rules</string>
+    <string name="setting_import_backup">Import settings &amp; rules</string>
+    <string name="backup_exported">Backup saved</string>
+    <string name="backup_imported">Settings restored</string>
+    <string name="backup_export_error">Could not save backup</string>
+    <string name="backup_import_error">Import failed: %1$s</string>
+    <string name="section_backup">Backup</string>
 </resources>

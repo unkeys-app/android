@@ -7,6 +7,7 @@ enum class ImeKeyType {
     MIC,
     MENU,
     MODEL,
+    LANGUAGE,
     CLIPBOARD,
     HISTORY,
     SETTINGS,

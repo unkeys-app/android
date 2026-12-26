@@ -280,4 +280,22 @@
     <string name="onboarding_notif_subtitle">Нужны, чтобы показывать прогресс загрузки моделей в фоне.</string>
     <string name="onboarding_settings_title">Всё под рукой</string>
     <string name="onboarding_settings_subtitle">Загляните в «Настройки» — там можно настроить раскладку панели, добавить нужные знаки, правила замены текста, умный регистр и выбрать микрофон.</string>
+
+    <!-- Language switcher, Backup -->
+    <string name="ime_menu_language">Язык</string>
+    <string name="ime_dialog_select_language">Язык распознавания</string>
+    <string name="ime_language_unsupported_short">Недоступно</string>
+    <string name="ime_language_model_required_msg">«%1$s» не поддерживает выбор языка. Выберите или установите совместимую модель:</string>
+    <string name="ime_language_no_model_msg">Сначала установите модель с поддержкой выбора языка:</string>
+    <string name="ime_language_action_select">Выбрать</string>
+    <string name="ime_language_action_install">Скачать</string>
+    <string name="layout_key_language">Язык</string>
+    <string name="cd_language">Язык</string>
+    <string name="setting_export_backup">Экспорт настроек и правил</string>
+    <string name="setting_import_backup">Импорт настроек и правил</string>
+    <string name="backup_exported">Резервная копия сохранена</string>
+    <string name="backup_imported">Настройки восстановлены</string>
+    <string name="backup_export_error">Не удалось сохранить копию</string>
+    <string name="backup_import_error">Ошибка импорта: %1$s</string>
+    <string name="section_backup">Резервная копия</string>
 </resources>

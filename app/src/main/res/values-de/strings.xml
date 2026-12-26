@@ -274,4 +274,22 @@
     <string name="model_whisper_tiny_desc">Kleinstes und schnellstes mehrsprachiges Whisper-Modell. Ideal für kurze Notizen oder Geräte mit wenig Speicher.</string>
     <string name="model_whisper_base_langs">Afrikaans, Albanisch, Amharisch, Arabisch, Armenisch, Assamesisch, Aserbaidschanisch, Baschkirisch, Baskisch, Belarussisch, Bengalisch, Bosnisch, Bretonisch, Bulgarisch, Kantonesisch, Katalanisch, Chinesisch, Kroatisch, Tschechisch, Dänisch, Niederländisch, Englisch, Estnisch, Färöisch, Finnisch, Französisch, Galicisch, Georgisch, Deutsch, Griechisch, Gujarati, Haitianisch, Hausa, Hawaiisch, Hebräisch, Hindi, Ungarisch, Isländisch, Indonesisch, Italienisch, Japanisch, Javanisch, Kannada, Kasachisch, Khmer, Koreanisch, Laotisch, Latein, Lettisch, Lingala, Litauisch, Luxemburgisch, Mazedonisch, Madagassisch, Malaiisch, Malayalam, Maltesisch, Maori, Marathi, Mongolisch, Birmanisch, Nepalesisch, Norwegisch, Nynorsk, Okzitanisch, Paschtu, Persisch, Polnisch, Portugiesisch, Panjabi, Rumänisch, Russisch, Sanskrit, Serbisch, Shona, Sindhi, Singhalesisch, Slowakisch, Slowenisch, Somali, Spanisch, Sundanesisch, Suaheli, Schwedisch, Tagalog, Tadschikisch, Tamil, Tatarisch, Telugu, Thailändisch, Tibetisch, Türkisch, Turkmenisch, Ukrainisch, Urdu, Usbekisch, Vietnamesisch, Walisisch, Jiddisch, Yoruba</string>
     <string name="model_whisper_base_langs_short">99 Sprachen</string>
+
+    <!-- Language switcher, Backup -->
+    <string name="ime_menu_language">Sprache</string>
+    <string name="ime_dialog_select_language">Erkennungssprache</string>
+    <string name="ime_language_unsupported_short">Nicht verfügbar</string>
+    <string name="ime_language_model_required_msg">„%1$s“ unterstützt keine Sprachwahl. Wähle oder installiere ein kompatibles Modell:</string>
+    <string name="ime_language_no_model_msg">Installiere ein Modell mit Sprachwahl:</string>
+    <string name="ime_language_action_select">Wählen</string>
+    <string name="ime_language_action_install">Laden</string>
+    <string name="layout_key_language">Sprache</string>
+    <string name="cd_language">Sprache</string>
+    <string name="setting_export_backup">Einstellungen &amp; Regeln exportieren</string>
+    <string name="setting_import_backup">Einstellungen &amp; Regeln importieren</string>
+    <string name="backup_exported">Backup gespeichert</string>
+    <string name="backup_imported">Einstellungen wiederhergestellt</string>
+    <string name="backup_export_error">Backup konnte nicht gespeichert werden</string>
+    <string name="backup_import_error">Import fehlgeschlagen: %1$s</string>
+    <string name="section_backup">Backup</string>
 </resources>

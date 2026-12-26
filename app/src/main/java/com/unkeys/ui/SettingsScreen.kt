@@ -2,6 +2,9 @@ package com.unkeys.ui
 
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -61,9 +64,11 @@ import androidx.compose.ui.unit.dp
 import com.unkeys.BuildConfig
 import com.unkeys.R
 import com.unkeys.data.AppUpdater
+import com.unkeys.data.BackupImportResult
 import com.unkeys.data.ModelCatalog
 import com.unkeys.data.ReleaseInfo
 import com.unkeys.data.RuleMode
+import com.unkeys.data.SettingsBackupManager
 import com.unkeys.data.SpeechLanguages
 import com.unkeys.data.UnkeysSettings
 import com.unkeys.data.UpdateCheckResult
@@ -80,6 +85,7 @@ fun SettingsTabContent(
     onWhisperLanguage: (String) -> Unit,
     onSenseVoiceLanguage: (String) -> Unit,
     onCanaryLanguage: (String) -> Unit,
+    onImportBackup: (UnkeysSettings) -> Unit,
     onIdleUnload: (Int) -> Unit,
     onHaptics: (Boolean) -> Unit,
     onAutoSpace: (Boolean) -> Unit,
@@ -110,6 +116,55 @@ fun SettingsTabContent(
     var showLicensesDialog by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
+    val backupExportedMsg = stringResource(R.string.backup_exported)
+    val backupImportedMsg = stringResource(R.string.backup_imported)
+    val backupExportErrorMsg = stringResource(R.string.backup_export_error)
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        try {
+            val json = SettingsBackupManager.encode(settings)
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(json.toByteArray(Charsets.UTF_8))
+                out.flush()
+            } ?: error("null output stream")
+            Toast.makeText(context, backupExportedMsg, Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+            Toast.makeText(context, backupExportErrorMsg, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        try {
+            val raw = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                it.readText()
+            }.orEmpty()
+            when (val res = SettingsBackupManager.decode(raw, base = settings)) {
+                is BackupImportResult.Success -> {
+                    onImportBackup(res.settings)
+                    Toast.makeText(context, backupImportedMsg, Toast.LENGTH_SHORT).show()
+                }
+                is BackupImportResult.Error -> {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.backup_import_error, res.message),
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+        } catch (e: Exception) {
+            Toast.makeText(
+                context,
+                context.getString(R.string.backup_import_error, e.message ?: "unknown"),
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
 
     val autoLabel = stringResource(R.string.lang_auto)
     val ruLabel = stringResource(R.string.lang_ru)
@@ -395,6 +450,22 @@ fun SettingsTabContent(
                 title = stringResource(R.string.setting_telemetry),
                 checked = settings.telemetryEnabled,
                 onCheckedChange = onTelemetry,
+            )
+        }
+
+        Spacer(Modifier.height(20.dp))
+        SectionLabel(stringResource(R.string.section_backup))
+        SettingsGroup(cardColor) {
+            ClickableRow(
+                title = stringResource(R.string.setting_export_backup),
+                value = null,
+                onClick = { exportLauncher.launch("unkeys-backup.json") },
+            )
+            RowDivider()
+            ClickableRow(
+                title = stringResource(R.string.setting_import_backup),
+                value = null,
+                onClick = { importLauncher.launch(arrayOf("application/json", "text/*")) },
             )
         }
 

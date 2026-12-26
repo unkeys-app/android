@@ -103,22 +103,48 @@ import com.unkeys.data.UnkeysSettings
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private val pendingOpenModelId = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        pendingOpenModelId.value = intent?.getStringExtra(EXTRA_OPEN_MODEL_ID)
         val app = application as UnkeysApp
 
         setContent {
             UnkeysTheme {
-                UnkeysRoot(activity = this, app = app)
+                UnkeysRoot(
+                    activity = this,
+                    app = app,
+                    openModelId = pendingOpenModelId.value,
+                    onConsumeOpenModelId = { pendingOpenModelId.value = null },
+                )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val modelId = intent.getStringExtra(EXTRA_OPEN_MODEL_ID)
+        if (!modelId.isNullOrBlank()) {
+            pendingOpenModelId.value = modelId
+        }
+    }
+
+    companion object {
+        const val EXTRA_OPEN_MODEL_ID = "com.unkeys.EXTRA_OPEN_MODEL_ID"
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun UnkeysRoot(activity: ComponentActivity, app: UnkeysApp) {
+private fun UnkeysRoot(
+    activity: ComponentActivity,
+    app: UnkeysApp,
+    openModelId: String? = null,
+    onConsumeOpenModelId: () -> Unit = {},
+) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
 
@@ -147,6 +173,14 @@ private fun UnkeysRoot(activity: ComponentActivity, app: UnkeysApp) {
     var availableUpdate by remember { mutableStateOf<com.unkeys.data.ReleaseInfo?>(null) }
     var showBannerUpdateDialog by remember { mutableStateOf(false) }
     var freeSpaceMb by remember { mutableStateOf(app.modelManager.availableSpaceMb()) }
+
+    LaunchedEffect(openModelId) {
+        if (!openModelId.isNullOrBlank()) {
+            selectedTab = 0
+            activeRulesSection = null
+            showLayoutEditor = false
+        }
+    }
 
     LaunchedEffect(settings.lastUpdateCheckMs, settings.dismissedUpdateVersion) {
         val now = System.currentTimeMillis()
@@ -392,6 +426,8 @@ private fun UnkeysRoot(activity: ComponentActivity, app: UnkeysApp) {
                                         hasMicPermission = hasMicPermission,
                                         isImeEnabled = isImeEnabled,
                                         availableUpdate = availableUpdate,
+                                        openModelId = openModelId,
+                                        onConsumeOpenModelId = onConsumeOpenModelId,
                                         onOpenUpdate = { showBannerUpdateDialog = true },
                                         onDismissUpdate = {
                                             val v = availableUpdate?.versionName.orEmpty()
@@ -459,6 +495,12 @@ private fun UnkeysRoot(activity: ComponentActivity, app: UnkeysApp) {
                                         onWhisperLanguage = { lang -> scope.launch { app.settingsStore.setWhisperLanguage(lang) } },
                                         onSenseVoiceLanguage = { lang -> scope.launch { app.settingsStore.setSenseVoiceLanguage(lang) } },
                                         onCanaryLanguage = { lang -> scope.launch { app.settingsStore.setCanaryLanguage(lang) } },
+                                        onImportBackup = { imported ->
+                                            scope.launch {
+                                                app.settingsStore.applyBackup(imported)
+                                                LocaleHelper.applySystemAppLocale(activity, imported.appLanguage)
+                                            }
+                                        },
                                         onIdleUnload = { m -> scope.launch { app.settingsStore.setIdleUnloadMinutes(m) } },
                                         onHaptics = { e -> scope.launch { app.settingsStore.setHapticsEnabled(e) } },
                                         onAutoSpace = { e -> scope.launch { app.settingsStore.setAutoSpace(e) } },
@@ -645,6 +687,8 @@ private fun ModelsTabContent(
     hasMicPermission: Boolean,
     isImeEnabled: Boolean,
     availableUpdate: com.unkeys.data.ReleaseInfo? = null,
+    openModelId: String? = null,
+    onConsumeOpenModelId: () -> Unit = {},
     onOpenUpdate: () -> Unit = {},
     onDismissUpdate: () -> Unit = {},
     onRequestMic: () -> Unit,
@@ -662,6 +706,14 @@ private fun ModelsTabContent(
     var showFilterBar by remember { mutableStateOf(false) }
     val catalogModels by ModelCatalog.modelsFlow.collectAsState()
     val catalogChips by ModelCatalog.filterChipsFlow.collectAsState()
+    LaunchedEffect(openModelId, catalogModels) {
+        if (!openModelId.isNullOrBlank() && catalogModels.isNotEmpty()) {
+            catalogModels.firstOrNull { it.id == openModelId }?.let { spec ->
+                detailModel = spec
+            }
+            onConsumeOpenModelId()
+        }
+    }
     val filteredModels = remember(selectedLangFilter, catalogModels) {
         val code = selectedLangFilter?.lowercase()
         if (code == null) catalogModels

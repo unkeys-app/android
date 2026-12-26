@@ -116,6 +116,29 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[Keys.CANARY_LANGUAGE] = SpeechLanguages.sanitizeForCanary(lang) }
     }
 
+    suspend fun applyBackup(imported: UnkeysSettings) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.APP_LANGUAGE] = imported.appLanguage
+            prefs[Keys.WHISPER_LANGUAGE] = SpeechLanguages.sanitizeForWhisper(imported.whisperLanguage)
+            prefs[Keys.SENSE_VOICE_LANGUAGE] = SpeechLanguages.sanitizeForSenseVoice(imported.senseVoiceLanguage)
+            prefs[Keys.CANARY_LANGUAGE] = SpeechLanguages.sanitizeForCanary(imported.canaryLanguage)
+            prefs[Keys.IDLE_UNLOAD_MINUTES] = imported.idleUnloadMinutes.coerceIn(0, 60)
+            prefs[Keys.HAPTICS_ENABLED] = imported.hapticsEnabled
+            prefs[Keys.AUTO_SPACE] = imported.autoSpace
+            prefs[Keys.SMART_CASE] = imported.smartCase
+            prefs[Keys.AUTO_SWITCH_BACK] = imported.autoSwitchBack
+            prefs[Keys.HISTORY_ENABLED] = imported.historyEnabled
+            prefs[Keys.CLIPBOARD_HISTORY_ENABLED] = imported.clipboardHistoryEnabled
+            prefs[Keys.HOLD_TO_TALK] = imported.holdToTalk
+            prefs[Keys.MUTE_SYSTEM_SOUNDS] = imported.muteSystemSounds
+            prefs[Keys.MIC_MONITORING] = imported.micMonitoring
+            prefs[Keys.PREFERRED_MIC] = imported.preferredMic
+            prefs[Keys.TELEMETRY_ENABLED] = imported.telemetryEnabled
+            prefs[Keys.RULES_JSON] = TextPostProcessor.encodeRules(imported.rules)
+            prefs[Keys.IME_LAYOUT_JSON] = ImeLayoutConfig.encode(imported.imeLayout)
+        }
+    }
+
     suspend fun getLastCatalogCheckMs(): Long =
         context.dataStore.data.first()[Keys.LAST_CATALOG_CHECK_MS] ?: 0L
 

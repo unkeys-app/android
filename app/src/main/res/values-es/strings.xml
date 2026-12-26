@@ -274,4 +274,22 @@
     <string name="model_whisper_tiny_desc">El modelo multilingüe Whisper más pequeño y rápido. Ideal para notas rápidas o dispositivos con poca memoria.</string>
     <string name="model_whisper_base_langs">Afrikáans, albanés, amárico, árabe, armenio, asamés, azerbaiyano, baskir, euskera, bielorruso, bengalí, bosnio, bretón, búlgaro, cantonés, catalán, chino, croata, checo, danés, neerlandés, inglés, estonio, feroés, finés, francés, gallego, georgiano, alemán, griego, guyaratí, criollo haitiano, hausa, hawaiano, hebreo, hindi, húngaro, islandés, indonesio, italiano, japonés, javanés, canarés, kazajo, jemer, coreano, lao, latín, letón, lingala, lituano, luxemburgués, macedonio, malgache, malayo, malabar, maltés, maorí, maratí, mongol, birmano, nepalí, noruego, nynorsk, occitano, pastún, persa, polaco, portugués, punyabí, rumano, ruso, sánscrito, serbio, shona, sindhi, cingalés, eslovaco, esloveno, somalí, español, sundanés, suajili, sueco, tagalo, tayiko, tamil, tártaro, telugu, tailandés, tibetano, turco, turcomano, ucraniano, urdu, uzbeko, vietnamita, galés, yidis, yoruba</string>
     <string name="model_whisper_base_langs_short">99 idiomas</string>
+
+    <!-- Language switcher, Backup -->
+    <string name="ime_menu_language">Idioma</string>
+    <string name="ime_dialog_select_language">Idioma de reconocimiento</string>
+    <string name="ime_language_unsupported_short">No disponible</string>
+    <string name="ime_language_model_required_msg">«%1$s» no permite elegir idioma. Selecciona o instala un modelo compatible:</string>
+    <string name="ime_language_no_model_msg">Instala un modelo compatible con selección de idioma:</string>
+    <string name="ime_language_action_select">Usar</string>
+    <string name="ime_language_action_install">Instalar</string>
+    <string name="layout_key_language">Idioma</string>
+    <string name="cd_language">Idioma</string>
+    <string name="setting_export_backup">Exportar ajustes y reglas</string>
+    <string name="setting_import_backup">Importar ajustes y reglas</string>
+    <string name="backup_exported">Copia guardada</string>
+    <string name="backup_imported">Ajustes restaurados</string>
+    <string name="backup_export_error">No se pudo guardar la copia</string>
+    <string name="backup_import_error">Error al importar: %1$s</string>
+    <string name="section_backup">Copia de seguridad</string>
 </resources>

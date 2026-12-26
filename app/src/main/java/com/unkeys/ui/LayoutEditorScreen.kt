@@ -1089,6 +1089,7 @@ private fun EditorKeyVisual(
         when (item.type) {
             ImeKeyType.MENU -> Icon(painterResource(R.drawable.ic_ui_menu), null, tint = tint, modifier = Modifier.size(iconSize))
             ImeKeyType.MODEL -> Icon(painterResource(R.drawable.ic_ui_memory), null, tint = tint, modifier = Modifier.size(iconSize))
+            ImeKeyType.LANGUAGE -> Icon(painterResource(R.drawable.ic_ui_language), null, tint = tint, modifier = Modifier.size(iconSize))
             ImeKeyType.CLIPBOARD -> Icon(painterResource(R.drawable.ic_ui_clipboard), null, tint = tint, modifier = Modifier.size(iconSize))
             ImeKeyType.HISTORY -> Icon(painterResource(R.drawable.ic_ui_history), null, tint = tint, modifier = Modifier.size(iconSize))
             ImeKeyType.SETTINGS -> Icon(painterResource(R.drawable.ic_settings), null, tint = tint, modifier = Modifier.size(iconSize))
@@ -1114,6 +1115,7 @@ private fun keyLabelRes(type: ImeKeyType): Int = when (type) {
     ImeKeyType.MIC -> R.string.layout_key_mic
     ImeKeyType.MENU -> R.string.layout_key_menu
     ImeKeyType.MODEL -> R.string.layout_key_model
+    ImeKeyType.LANGUAGE -> R.string.layout_key_language
     ImeKeyType.CLIPBOARD -> R.string.layout_key_clipboard
     ImeKeyType.HISTORY -> R.string.layout_key_history
     ImeKeyType.SETTINGS -> R.string.layout_key_settings

@@ -274,4 +274,22 @@
     <string name="model_whisper_tiny_desc">Le plus petit et le plus rapide des modèles Whisper multilingues. Idéal pour les notes rapides ou appareils modestes.</string>
     <string name="model_whisper_base_langs">Afrikaans, albanais, amharique, arabe, arménien, assamais, azéri, bachkir, basque, biélorusse, bengali, bosnien, breton, bulgare, cantonais, catalan, chinois, croate, tchèque, danois, néerlandais, anglais, estonien, féroïen, finnois, français, galicien, géorgien, allemand, grec, gujarati, créole haïtien, haoussa, hawaïen, hébreu, hindi, hongrois, islandais, indonésien, italien, japonais, javanais, kannada, kazakh, khmer, coréen, laotien, latin, letton, lingala, lituanien, luxembourgeois, macédonien, malgache, malais, malayalam, maltais, maori, marathi, mongol, birman, népalais, norvégien, nynorsk, occitan, pachto, persan, polonais, portugais, pendjabi, roumain, russe, sanskrit, serbe, shona, sindhi, cingalais, slovaque, slovène, somali, espagnol, soundanais, swahili, suédois, tagalog, tadjik, tamoul, tatar, télougou, thaï, tibétain, turc, turkmène, ukrainien, ourdou, ouzbek, vietnamien, gallois, yiddish, yoruba</string>
     <string name="model_whisper_base_langs_short">99 langues</string>
+
+    <!-- Language switcher, Backup -->
+    <string name="ime_menu_language">Langue</string>
+    <string name="ime_dialog_select_language">Langue de reconnaissance</string>
+    <string name="ime_language_unsupported_short">Indisponible</string>
+    <string name="ime_language_model_required_msg">« %1$s » ne prend pas en charge le choix de la langue. Sélectionnez ou installez un modèle compatible :</string>
+    <string name="ime_language_no_model_msg">Installez un modèle compatible avec le choix de la langue :</string>
+    <string name="ime_language_action_select">Utiliser</string>
+    <string name="ime_language_action_install">Installer</string>
+    <string name="layout_key_language">Langue</string>
+    <string name="cd_language">Langue</string>
+    <string name="setting_export_backup">Exporter réglages et règles</string>
+    <string name="setting_import_backup">Importer réglages et règles</string>
+    <string name="backup_exported">Sauvegarde enregistrée</string>
+    <string name="backup_imported">Réglages restaurés</string>
+    <string name="backup_export_error">Impossible d’enregistrer la sauvegarde</string>
+    <string name="backup_import_error">Échec de l’import : %1$s</string>
+    <string name="section_backup">Sauvegarde</string>
 </resources>

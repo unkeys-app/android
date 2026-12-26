@@ -12,8 +12,6 @@ import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Handler
@@ -21,7 +19,6 @@ import android.os.Looper
 import android.os.VibrationEffect
 import android.os.VibratorManager
 import android.text.InputType
-import android.text.TextUtils
 import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -36,7 +33,6 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
@@ -51,6 +47,7 @@ import com.unkeys.data.LocaleHelper
 import com.unkeys.data.ModelCatalog
 import com.unkeys.data.ModelFamily
 import com.unkeys.data.ModelSpec
+import com.unkeys.data.SpeechLanguages
 import com.unkeys.data.TextPostProcessor
 import com.unkeys.data.UnkeysSettings
 import com.unkeys.stt.AudioRecorder
@@ -66,33 +63,24 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Pure, minimalist 100% offline voice input IME powered by sherpa-onnx.
+ *
+ * Theme/shape helpers live in [ImeTheme], pure editing & audio heuristics in [ImeTextEditing],
+ * touch gestures in [ImeTouchGestures], and overlay panel builders in [ImePanels].
  */
 class UnkeysImeService : InputMethodService() {
     private enum class ImeState { IDLE, RECORDING, TRANSCRIBING }
     private enum class VoicePanel { MAIN, MENU, CLIPBOARD, HISTORY }
-
-    private data class ImePalette(
-        val bg: Int,
-        val keyBg: Int,
-        val textPrimary: Int,
-        val textSecondary: Int,
-        val accent: Int,
-        val onAccent: Int,
-        val recording: Int,
-        val recordingSoft: Int,
-        val ripple: Int,
-        val isDark: Boolean,
-    )
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private lateinit var app: UnkeysApp
     private lateinit var recorder: AudioRecorder
+    private lateinit var gestures: ImeTouchGestures
     private lateinit var palette: ImePalette
     private lateinit var locContext: Context
 
@@ -140,285 +128,6 @@ class UnkeysImeService : InputMethodService() {
     private var lastGridW = 0
     private var lastGridH = 0
 
-    private val activeRepeatRunnables = mutableSetOf<Runnable>()
-
-    private fun clearRepeatRunnables() {
-        activeRepeatRunnables.forEach { mainHandler.removeCallbacks(it) }
-        activeRepeatRunnables.clear()
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    private fun attachSpaceTouchListener(view: View) {
-        val d = resources.displayMetrics.density
-        val slideSlopPx = 14f * d
-        val stepPx = 10f * d
-        var downX = 0f
-        var lastStepX = 0f
-        var sliding = false
-        var repeated = false
-
-        val repeatRunnable = object : Runnable {
-            override fun run() {
-                if (sliding) return
-                repeated = true
-                currentInputConnection?.commitText(" ", 1)
-                mainHandler.postDelayed(this, 45L)
-            }
-        }
-
-        view.setOnTouchListener { v, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    v.isPressed = true
-                    downX = event.rawX
-                    lastStepX = event.rawX
-                    sliding = false
-                    repeated = false
-                    hapticTick()
-                    activeRepeatRunnables.add(repeatRunnable)
-                    mainHandler.removeCallbacks(repeatRunnable)
-                    mainHandler.postDelayed(repeatRunnable, 300L)
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    if (!sliding && kotlin.math.abs(event.rawX - downX) > slideSlopPx) {
-                        sliding = true
-                        mainHandler.removeCallbacks(repeatRunnable)
-                        activeRepeatRunnables.remove(repeatRunnable)
-                        lastStepX = event.rawX
-                    }
-                    if (sliding) {
-                        var delta = event.rawX - lastStepX
-                        while (delta >= stepPx) {
-                            moveCursorBy(1)
-                            lastStepX += stepPx
-                            delta -= stepPx
-                        }
-                        while (delta <= -stepPx) {
-                            moveCursorBy(-1)
-                            lastStepX -= stepPx
-                            delta += stepPx
-                        }
-                    }
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
-                    v.isPressed = false
-                    mainHandler.removeCallbacks(repeatRunnable)
-                    activeRepeatRunnables.remove(repeatRunnable)
-                    if (!sliding && !repeated) {
-                        currentInputConnection?.commitText(" ", 1)
-                    }
-                    sliding = false
-                    repeated = false
-                    true
-                }
-                MotionEvent.ACTION_CANCEL -> {
-                    v.isPressed = false
-                    mainHandler.removeCallbacks(repeatRunnable)
-                    activeRepeatRunnables.remove(repeatRunnable)
-                    sliding = false
-                    repeated = false
-                    true
-                }
-                else -> false
-            }
-        }
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    private fun attachBackspaceTouchListener(view: View) {
-        val d = resources.displayMetrics.density
-        val swipeThresholdPx = 22f * d
-        val wordStridePx = 28f * d
-        var downX = 0f
-        var lastStepX = 0f
-        var swiping = false
-        var swipeAnchorEnd = -1
-        var wordStep = 0
-        val wordOffsets = mutableListOf<Int>()
-
-        val repeatRunnable = object : Runnable {
-            override fun run() {
-                if (swiping) return
-                sendBackspace()
-                mainHandler.postDelayed(this, 45L)
-            }
-        }
-
-        fun applyWordSelection() {
-            val ic = currentInputConnection ?: return
-            if (swipeAnchorEnd < 0 || wordOffsets.isEmpty()) return
-            val clamped = wordStep.coerceIn(0, wordOffsets.lastIndex)
-            val start = (swipeAnchorEnd - wordOffsets[clamped]).coerceAtLeast(0)
-            ic.setSelection(start, swipeAnchorEnd)
-        }
-
-        view.setOnTouchListener { v, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    v.isPressed = true
-                    downX = event.rawX
-                    lastStepX = event.rawX
-                    swiping = false
-                    swipeAnchorEnd = -1
-                    wordStep = 0
-                    wordOffsets.clear()
-                    hapticTick()
-                    sendBackspace()
-                    activeRepeatRunnables.add(repeatRunnable)
-                    mainHandler.removeCallbacks(repeatRunnable)
-                    mainHandler.postDelayed(repeatRunnable, 300L)
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    if (!swiping && event.rawX - downX <= -swipeThresholdPx) {
-                        swiping = true
-                        mainHandler.removeCallbacks(repeatRunnable)
-                        activeRepeatRunnables.remove(repeatRunnable)
-                        lastStepX = event.rawX
-                        val ic = currentInputConnection
-                        val extracted = ic?.getExtractedText(
-                            android.view.inputmethod.ExtractedTextRequest().apply { flags = 0 },
-                            0,
-                        )
-                        val before = ic?.getTextBeforeCursor(240, 0)?.toString().orEmpty()
-                        if (extracted != null && extracted.selectionEnd >= 0 && before.isNotEmpty()) {
-                            swipeAnchorEnd = extracted.selectionEnd
-                            wordOffsets.clear()
-                            wordOffsets.add(0)
-                            wordOffsets.addAll(computeWordDeleteOffsets(before))
-                            wordStep = if (wordOffsets.size > 1) 1 else 0
-                            applyWordSelection()
-                            hapticCursorTick()
-                        } else {
-                            deleteWordBeforeCursor()
-                            hapticCursorTick()
-                        }
-                    } else if (swiping) {
-                        if (swipeAnchorEnd >= 0 && wordOffsets.size > 1) {
-                            while (event.rawX <= lastStepX - wordStridePx && wordStep < wordOffsets.lastIndex) {
-                                wordStep += 1
-                                lastStepX -= wordStridePx
-                                applyWordSelection()
-                                hapticCursorTick()
-                            }
-                            while (event.rawX >= lastStepX + wordStridePx && wordStep > 0) {
-                                wordStep -= 1
-                                lastStepX += wordStridePx
-                                applyWordSelection()
-                                hapticCursorTick()
-                            }
-                        } else if (event.rawX <= lastStepX - wordStridePx) {
-                            lastStepX -= wordStridePx
-                            deleteWordBeforeCursor()
-                            hapticCursorTick()
-                        }
-                    }
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
-                    v.isPressed = false
-                    mainHandler.removeCallbacks(repeatRunnable)
-                    activeRepeatRunnables.remove(repeatRunnable)
-                    if (swiping && swipeAnchorEnd >= 0) {
-                        val ic = currentInputConnection
-                        if (wordStep > 0) {
-                            ic?.commitText("", 1)
-                        } else {
-                            ic?.setSelection(swipeAnchorEnd, swipeAnchorEnd)
-                        }
-                    }
-                    swiping = false
-                    swipeAnchorEnd = -1
-                    wordStep = 0
-                    wordOffsets.clear()
-                    true
-                }
-                MotionEvent.ACTION_CANCEL -> {
-                    v.isPressed = false
-                    mainHandler.removeCallbacks(repeatRunnable)
-                    activeRepeatRunnables.remove(repeatRunnable)
-                    if (swiping && swipeAnchorEnd >= 0) {
-                        currentInputConnection?.setSelection(swipeAnchorEnd, swipeAnchorEnd)
-                    }
-                    swiping = false
-                    swipeAnchorEnd = -1
-                    wordStep = 0
-                    wordOffsets.clear()
-                    true
-                }
-                else -> false
-            }
-        }
-    }
-
-    private fun computeWordDeleteOffsets(before: String): List<Int> {
-        val offsets = mutableListOf<Int>()
-        var idx = before.length
-        while (idx > 0) {
-            while (idx > 0 && before[idx - 1].isWhitespace()) idx--
-            if (idx == 0) {
-                offsets.add(before.length)
-                break
-            }
-            while (idx > 0 && !before[idx - 1].isWhitespace()) idx--
-            offsets.add(before.length - idx)
-        }
-        return offsets
-    }
-
-    private fun deleteWordBeforeCursor() {
-        val ic = currentInputConnection ?: return
-        val before = ic.getTextBeforeCursor(80, 0)?.toString().orEmpty()
-        if (before.isEmpty()) return
-        val deleteCount = computeWordDeleteOffsets(before).firstOrNull() ?: 1
-        ic.deleteSurroundingText(deleteCount, 0)
-    }
-
-    private fun moveCursorBy(dir: Int) {
-        val ic = currentInputConnection ?: return
-        val keyCode = if (dir > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
-        ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
-        ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
-        hapticCursorTick()
-    }
-
-    private fun hapticCursorTick() {
-        if (!settings.hapticsEnabled) return
-        rootView?.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    private fun attachRepeatTouchListener(view: View, onTrigger: () -> Unit) {
-        val repeatRunnable = object : Runnable {
-            override fun run() {
-                onTrigger()
-                mainHandler.postDelayed(this, 45L)
-            }
-        }
-        view.setOnTouchListener { v, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    v.isPressed = true
-                    hapticTick()
-                    onTrigger()
-                    activeRepeatRunnables.add(repeatRunnable)
-                    mainHandler.removeCallbacks(repeatRunnable)
-                    mainHandler.postDelayed(repeatRunnable, 300L)
-                    true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    v.isPressed = false
-                    mainHandler.removeCallbacks(repeatRunnable)
-                    activeRepeatRunnables.remove(repeatRunnable)
-                    true
-                }
-                else -> false
-            }
-        }
-    }
-
     override fun onCreate() {
         super.onCreate()
         app = application as UnkeysApp
@@ -430,7 +139,16 @@ class UnkeysImeService : InputMethodService() {
             }
         }
         locContext = this
-        palette = resolveSystemPalette()
+        palette = ImeTheme.resolveSystemPalette(this)
+        gestures = ImeTouchGestures(
+            mainHandler = mainHandler,
+            inputConnectionProvider = { currentInputConnection },
+            hapticTick = ::hapticTick,
+            hapticCursorTick = ::hapticCursorTick,
+            moveCursorBy = ::moveCursorBy,
+            sendBackspace = ::sendBackspace,
+            deleteWordBeforeCursor = ::deleteWordBeforeCursor,
+        )
         recorder = AudioRecorder(
             context = this,
             onAmplitude = { amp ->
@@ -479,7 +197,7 @@ class UnkeysImeService : InputMethodService() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         locContext = LocaleHelper.wrapContext(this, settings.appLanguage)
-        palette = resolveSystemPalette()
+        palette = ImeTheme.resolveSystemPalette(this)
         applyPalette()
         applyLocalizedStaticTexts()
         renderState()
@@ -542,7 +260,7 @@ class UnkeysImeService : InputMethodService() {
             updateRecoveryBanner()
         }
 
-        mainPanel?.addOnLayoutChangeListener { v, left, top, right, bottom, _, _, _, _ ->
+        mainPanel?.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
             val w = right - left
             val h = bottom - top
             if (w > 0 && h > 0 && (w != lastGridW || h != lastGridH)) {
@@ -553,7 +271,7 @@ class UnkeysImeService : InputMethodService() {
         }
 
         attachBottomInsets(view)
-        palette = resolveSystemPalette()
+        palette = ImeTheme.resolveSystemPalette(this)
         applyPalette()
         rebuildMainGrid()
         applyLocalizedStaticTexts()
@@ -585,7 +303,7 @@ class UnkeysImeService : InputMethodService() {
 
         val layoutData = settings.imeLayout
         lastGridSignature = ImeLayoutConfig.encode(layoutData)
-        clearRepeatRunnables()
+        gestures.clearRepeatRunnables()
         container.removeAllViews()
         menuButton = null
         switchButton = null
@@ -612,112 +330,13 @@ class UnkeysImeService : InputMethodService() {
         for (item in orderedItems) {
             val itemW = (item.colSpan * cellW + (item.colSpan - 1) * gap).toInt()
             val itemH = (item.rowSpan * cellH + (item.rowSpan - 1) * gap).toInt()
-            val leftMargin = (item.col * (cellW + gap)).toInt()
-            val topMargin = (item.row * (cellH + gap)).toInt()
             val lp = FrameLayout.LayoutParams(itemW, itemH).apply {
-                this.leftMargin = leftMargin
-                this.topMargin = topMargin
+                leftMargin = (item.col * (cellW + gap)).toInt()
+                topMargin = (item.row * (cellH + gap)).toInt()
             }
 
             val view: View = when (item.type) {
-                ImeKeyType.MIC -> {
-                    val frame = FrameLayout(this).apply {
-                        clipChildren = false
-                        clipToPadding = false
-                    }
-                    val maxDiameter = minOf(itemW, itemH)
-                    val micSize = (maxDiameter - px(12f)).coerceIn(px(36f), px(94f))
-                    val ringSize = micSize + px(8f)
-                    val progressSize = micSize + px(14f)
-
-                    val ring = View(this).apply {
-                        alpha = 0f
-                        background = ovalShape(p.recordingSoft)
-                        layoutParams = FrameLayout.LayoutParams(ringSize, ringSize, Gravity.CENTER)
-                    }
-                    val progress = ProgressBar(this, null, android.R.attr.progressBarStyleLarge).apply {
-                        isIndeterminate = true
-                        indeterminateTintList = ColorStateList.valueOf(p.accent)
-                        visibility = View.GONE
-                        layoutParams = FrameLayout.LayoutParams(progressSize, progressSize, Gravity.CENTER)
-                    }
-                    val mic = ImageButton(this).apply {
-                        setImageResource(R.drawable.ic_mic)
-                        imageTintList = ColorStateList.valueOf(p.onAccent)
-                        scaleType = ImageView.ScaleType.FIT_CENTER
-                        val pad = (micSize * 0.27f).toInt()
-                        setPadding(pad, pad, pad, pad)
-                        background = rippleOval(p.accent, ColorUtils.setAlphaComponent(p.onAccent, 48))
-                        contentDescription = locContext.getString(R.string.cd_dictate)
-                        layoutParams = FrameLayout.LayoutParams(micSize, micSize, Gravity.CENTER)
-                        setOnClickListener {
-                            if (!settings.holdToTalk) onMicClicked()
-                        }
-                        setOnTouchListener { v, event ->
-                            if (!settings.holdToTalk) return@setOnTouchListener false
-                            when (event.actionMasked) {
-                                MotionEvent.ACTION_DOWN -> {
-                                    v.isPressed = true
-                                    holdDownX = event.rawX
-                                    holdDownY = event.rawY
-                                    holdDragCancel = false
-                                    holdSessionStarted = startRecordingIfReady()
-                                    true
-                                }
-                                MotionEvent.ACTION_MOVE -> {
-                                    if (holdSessionStarted && state == ImeState.RECORDING) {
-                                        val dx = kotlin.math.abs(event.rawX - holdDownX)
-                                        val dy = kotlin.math.abs(event.rawY - holdDownY)
-                                        val threshold = 72f * d
-                                        val shouldCancel = dx > threshold || dy > threshold
-                                        if (shouldCancel != holdDragCancel) {
-                                            holdDragCancel = shouldCancel
-                                            statusText?.text = if (shouldCancel) {
-                                                locContext.getString(R.string.ime_status_release_to_cancel)
-                                            } else {
-                                                listeningStatusText(currentDurationSec)
-                                            }
-                                            if (shouldCancel) hapticTick()
-                                        }
-                                    }
-                                    true
-                                }
-                                MotionEvent.ACTION_UP -> {
-                                    v.isPressed = false
-                                    if (holdSessionStarted && state == ImeState.RECORDING) {
-                                        hapticTick()
-                                        if (holdDragCancel) {
-                                            cancelRecording()
-                                            showTransientStatus(locContext.getString(R.string.ime_status_cancelled), 1200L)
-                                        } else {
-                                            stopAndTranscribe()
-                                        }
-                                    }
-                                    holdSessionStarted = false
-                                    holdDragCancel = false
-                                    true
-                                }
-                                MotionEvent.ACTION_CANCEL -> {
-                                    v.isPressed = false
-                                    if (holdSessionStarted && state == ImeState.RECORDING) {
-                                        cancelRecording()
-                                    }
-                                    holdSessionStarted = false
-                                    holdDragCancel = false
-                                    true
-                                }
-                                else -> false
-                            }
-                        }
-                    }
-                    frame.addView(ring)
-                    frame.addView(progress)
-                    frame.addView(mic)
-                    micRing = ring
-                    micProgress = progress
-                    micButton = mic
-                    frame
-                }
+                ImeKeyType.MIC -> buildMicCell(itemW, itemH, d)
 
                 ImeKeyType.MENU -> makeIconKey(R.drawable.ic_ui_menu, R.string.cd_settings, keyRadius) {
                     hapticTick()
@@ -727,6 +346,11 @@ class UnkeysImeService : InputMethodService() {
                 ImeKeyType.MODEL -> makeIconKey(R.drawable.ic_ui_memory, R.string.ime_menu_model, keyRadius) {
                     hapticTick()
                     showModelPickerDialog()
+                }
+
+                ImeKeyType.LANGUAGE -> makeIconKey(R.drawable.ic_ui_language, R.string.cd_language, keyRadius) {
+                    hapticTick()
+                    showLanguagePickerDialog()
                 }
 
                 ImeKeyType.CLIPBOARD -> makeIconKey(R.drawable.ic_ui_clipboard, R.string.ime_menu_clipboard, keyRadius) {
@@ -755,9 +379,9 @@ class UnkeysImeService : InputMethodService() {
                     imageTintList = ColorStateList.valueOf(p.textPrimary)
                     scaleType = ImageView.ScaleType.FIT_CENTER
                     setPadding(px(13f), px(12f), px(13f), px(12f))
-                    background = rippleRounded(p.keyBg, p.ripple, keyRadius)
+                    background = ImeTheme.rippleRounded(this@UnkeysImeService, p.keyBg, p.ripple, keyRadius)
                     contentDescription = locContext.getString(R.string.cd_space)
-                    attachSpaceTouchListener(this)
+                    gestures.attachSpaceTouchListener(this)
                 }.also { spaceButton = it }
 
                 ImeKeyType.BACKSPACE -> ImageButton(this).apply {
@@ -765,9 +389,9 @@ class UnkeysImeService : InputMethodService() {
                     imageTintList = ColorStateList.valueOf(p.textPrimary)
                     scaleType = ImageView.ScaleType.FIT_CENTER
                     setPadding(px(13f), px(12f), px(13f), px(12f))
-                    background = rippleRounded(p.keyBg, p.ripple, keyRadius)
+                    background = ImeTheme.rippleRounded(this@UnkeysImeService, p.keyBg, p.ripple, keyRadius)
                     contentDescription = locContext.getString(R.string.cd_backspace)
-                    attachBackspaceTouchListener(this)
+                    gestures.attachBackspaceTouchListener(this)
                 }.also { backspaceButton = it }
 
                 ImeKeyType.ENTER -> makeIconKey(R.drawable.ic_enter, R.string.cd_enter, keyRadius) {
@@ -808,8 +432,8 @@ class UnkeysImeService : InputMethodService() {
                         }
                         setTextColor(p.textPrimary)
                         gravity = Gravity.CENTER
-                        background = rippleRounded(p.keyBg, p.ripple, keyRadius)
-                        attachRepeatTouchListener(this) {
+                        background = ImeTheme.rippleRounded(this@UnkeysImeService, p.keyBg, p.ripple, keyRadius)
+                        gestures.attachRepeatTouchListener(this) {
                             currentInputConnection?.commitText(text, 1)
                         }
                     }
@@ -818,6 +442,108 @@ class UnkeysImeService : InputMethodService() {
             container.addView(view, lp)
         }
         renderState()
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun buildMicCell(itemW: Int, itemH: Int, d: Float): View {
+        fun px(v: Float) = (v * d).toInt()
+        val p = palette
+        val frame = FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
+        }
+        val maxDiameter = minOf(itemW, itemH)
+        val micSize = (maxDiameter - px(12f)).coerceIn(px(36f), px(94f))
+        val ringSize = micSize + px(8f)
+        val progressSize = micSize + px(14f)
+
+        val ring = View(this).apply {
+            alpha = 0f
+            background = ImeTheme.ovalShape(p.recordingSoft)
+            layoutParams = FrameLayout.LayoutParams(ringSize, ringSize, Gravity.CENTER)
+        }
+        val progress = ProgressBar(this, null, android.R.attr.progressBarStyleLarge).apply {
+            isIndeterminate = true
+            indeterminateTintList = ColorStateList.valueOf(p.accent)
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(progressSize, progressSize, Gravity.CENTER)
+        }
+        val mic = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_mic)
+            imageTintList = ColorStateList.valueOf(p.onAccent)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            val pad = (micSize * 0.27f).toInt()
+            setPadding(pad, pad, pad, pad)
+            background = ImeTheme.rippleOval(p.accent, ColorUtils.setAlphaComponent(p.onAccent, 48))
+            contentDescription = locContext.getString(R.string.cd_dictate)
+            layoutParams = FrameLayout.LayoutParams(micSize, micSize, Gravity.CENTER)
+            setOnClickListener {
+                if (!settings.holdToTalk) onMicClicked()
+            }
+            setOnTouchListener { v, event ->
+                if (!settings.holdToTalk) return@setOnTouchListener false
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        v.isPressed = true
+                        holdDownX = event.rawX
+                        holdDownY = event.rawY
+                        holdDragCancel = false
+                        holdSessionStarted = startRecordingIfReady()
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (holdSessionStarted && state == ImeState.RECORDING) {
+                            val dx = abs(event.rawX - holdDownX)
+                            val dy = abs(event.rawY - holdDownY)
+                            val threshold = 72f * d
+                            val shouldCancel = dx > threshold || dy > threshold
+                            if (shouldCancel != holdDragCancel) {
+                                holdDragCancel = shouldCancel
+                                statusText?.text = if (shouldCancel) {
+                                    locContext.getString(R.string.ime_status_release_to_cancel)
+                                } else {
+                                    listeningStatusText(currentDurationSec)
+                                }
+                                if (shouldCancel) hapticTick()
+                            }
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        v.isPressed = false
+                        if (holdSessionStarted && state == ImeState.RECORDING) {
+                            hapticTick()
+                            if (holdDragCancel) {
+                                cancelRecording()
+                                showTransientStatus(locContext.getString(R.string.ime_status_cancelled), 1200L)
+                            } else {
+                                stopAndTranscribe()
+                            }
+                        }
+                        holdSessionStarted = false
+                        holdDragCancel = false
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        v.isPressed = false
+                        if (holdSessionStarted && state == ImeState.RECORDING) {
+                            cancelRecording()
+                        }
+                        holdSessionStarted = false
+                        holdDragCancel = false
+                        true
+                    }
+                    else -> false
+                }
+            }
+        }
+        frame.addView(ring)
+        frame.addView(progress)
+        frame.addView(mic)
+        micRing = ring
+        micProgress = progress
+        micButton = mic
+        return frame
     }
 
     private fun makeIconKey(
@@ -833,7 +559,7 @@ class UnkeysImeService : InputMethodService() {
             imageTintList = ColorStateList.valueOf(p.textPrimary)
             scaleType = ImageView.ScaleType.FIT_CENTER
             setPadding((13 * d).toInt(), (12 * d).toInt(), (13 * d).toInt(), (12 * d).toInt())
-            background = rippleRounded(p.keyBg, p.ripple, radiusDp)
+            background = ImeTheme.rippleRounded(this@UnkeysImeService, p.keyBg, p.ripple, radiusDp)
             contentDescription = locContext.getString(descRes)
             setOnClickListener { onClick() }
         }
@@ -854,6 +580,25 @@ class UnkeysImeService : InputMethodService() {
         view.post { applyFallbackBottomPadding(view, fallbackBottomPad) }
     }
 
+    private fun applyFallbackBottomPadding(view: View, fallbackBottomPad: Int) {
+        val rootInsets = ViewCompat.getRootWindowInsets(view)
+            ?: window?.window?.decorView?.let { ViewCompat.getRootWindowInsets(it) }
+        val sysBottom = if (rootInsets != null) {
+            maxOf(
+                rootInsets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom,
+                rootInsets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.navigationBars()).bottom,
+                rootInsets.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures()).bottom,
+                rootInsets.getInsets(WindowInsetsCompat.Type.tappableElement()).bottom,
+            )
+        } else {
+            0
+        }
+        val finalBottom = if (sysBottom > 0) sysBottom else fallbackBottomPad
+        if (view.paddingBottom != finalBottom) {
+            view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, finalBottom)
+        }
+    }
+
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         unloadTimerJob?.cancel()
@@ -866,7 +611,7 @@ class UnkeysImeService : InputMethodService() {
         app.modelManager.refreshDownloaded()
 
         locContext = LocaleHelper.wrapContext(this, settings.appLanguage)
-        palette = resolveSystemPalette()
+        palette = ImeTheme.resolveSystemPalette(this)
         applyPalette()
         applyLocalizedStaticTexts()
 
@@ -893,7 +638,7 @@ class UnkeysImeService : InputMethodService() {
         super.onFinishInputView(finishingInput)
         activeDialog?.dismiss()
         activeDialog = null
-        clearRepeatRunnables()
+        gestures.clearRepeatRunnables()
         if (state == ImeState.RECORDING) {
             cancelRecording()
         }
@@ -912,30 +657,11 @@ class UnkeysImeService : InputMethodService() {
         activeDialog = null
         app.clipboardStore.onChanged = null
         app.clipboardStore.stopListening()
-        clearRepeatRunnables()
+        gestures.clearRepeatRunnables()
         mainHandler.removeCallbacksAndMessages(null)
         recorder.cancel()
         serviceScope.cancel()
         super.onDestroy()
-    }
-
-    private fun applyFallbackBottomPadding(view: View, fallbackBottomPad: Int) {
-        val rootInsets = ViewCompat.getRootWindowInsets(view)
-            ?: window?.window?.decorView?.let { ViewCompat.getRootWindowInsets(it) }
-        val sysBottom = if (rootInsets != null) {
-            maxOf(
-                rootInsets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom,
-                rootInsets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.navigationBars()).bottom,
-                rootInsets.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures()).bottom,
-                rootInsets.getInsets(WindowInsetsCompat.Type.tappableElement()).bottom,
-            )
-        } else {
-            0
-        }
-        val finalBottom = if (sysBottom > 0) sysBottom else fallbackBottomPad
-        if (view.paddingBottom != finalBottom) {
-            view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, finalBottom)
-        }
     }
 
     private fun applyLocalizedStaticTexts() {
@@ -952,49 +678,6 @@ class UnkeysImeService : InputMethodService() {
         recoveryDismiss?.contentDescription = locContext.getString(R.string.cd_dismiss)
     }
 
-    private fun resolveSystemPalette(): ImePalette {
-        val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
-
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val accent = if (isDark) getColor(android.R.color.system_accent1_200) else getColor(android.R.color.system_accent1_600)
-            val onAccent = if (isDark) getColor(android.R.color.system_accent1_900) else getColor(android.R.color.system_neutral1_0)
-            val bg = if (isDark) getColor(android.R.color.system_neutral1_900) else getColor(android.R.color.system_neutral2_50)
-            val keyBg = if (isDark) getColor(android.R.color.system_neutral2_800) else getColor(android.R.color.system_neutral1_0)
-            val textPrimary = if (isDark) getColor(android.R.color.system_neutral1_50) else getColor(android.R.color.system_neutral1_900)
-            val textSecondary = if (isDark) getColor(android.R.color.system_neutral2_300) else getColor(android.R.color.system_neutral2_600)
-            val rec = if (isDark) Color.parseColor("#F28B82") else Color.parseColor("#DC2626")
-            ImePalette(
-                bg = bg,
-                keyBg = keyBg,
-                textPrimary = textPrimary,
-                textSecondary = textSecondary,
-                accent = accent,
-                onAccent = onAccent,
-                recording = rec,
-                recordingSoft = ColorUtils.setAlphaComponent(rec, 68),
-                ripple = ColorUtils.setAlphaComponent(textPrimary, 28),
-                isDark = isDark,
-            )
-        } else {
-            val accent = ContextCompat.getColor(this, R.color.ime_accent)
-            val rec = ContextCompat.getColor(this, R.color.ime_recording)
-            val textPrimary = ContextCompat.getColor(this, R.color.ime_text_primary)
-            ImePalette(
-                bg = ContextCompat.getColor(this, R.color.ime_bg),
-                keyBg = ContextCompat.getColor(this, R.color.ime_surface),
-                textPrimary = textPrimary,
-                textSecondary = ContextCompat.getColor(this, R.color.ime_text_secondary),
-                accent = accent,
-                onAccent = Color.WHITE,
-                recording = rec,
-                recordingSoft = ColorUtils.setAlphaComponent(rec, 64),
-                ripple = ColorUtils.setAlphaComponent(textPrimary, 28),
-                isDark = isDark,
-            )
-        }
-    }
-
     private fun applyPalette() {
         val p = palette
         rootView?.setBackgroundColor(p.bg)
@@ -1005,16 +688,14 @@ class UnkeysImeService : InputMethodService() {
             rebuildMainGrid()
         }
 
-        floatingStatusBar?.background = roundedShape(p.keyBg, 18f)
-        statusText?.setTextColor(p.textPrimary)
+        floatingStatusBar?.background = ImeTheme.roundedShape(this, p.keyBg, 18f)
+        statusText?.setTextColor(p.textSecondary)
         undoDictationButton?.setTextColor(p.accent)
         cancelRecordButton?.background = null
         cancelRecordButton?.imageTintList = ColorStateList.valueOf(p.textSecondary)
-
-        statusText?.setTextColor(p.textSecondary)
         micProgress?.indeterminateTintList = ColorStateList.valueOf(p.accent)
 
-        recoveryBanner?.background = roundedShape(p.keyBg, 14f)
+        recoveryBanner?.background = ImeTheme.roundedShape(this, p.keyBg, 14f)
         recoveryPreview?.setTextColor(p.textPrimary)
         recoveryInsert?.setTextColor(p.accent)
         recoveryCopy?.setTextColor(p.textSecondary)
@@ -1097,462 +778,113 @@ class UnkeysImeService : InputMethodService() {
         }
     }
 
+    private fun currentLanguageBadge(): String {
+        val model = resolveActiveModel()
+            ?: return locContext.getString(R.string.ime_language_unsupported_short)
+        val autoLabel = locContext.getString(R.string.lang_auto)
+        return when (model.family) {
+            ModelFamily.WHISPER ->
+                SpeechLanguages.labelFor(settings.whisperLanguage, SpeechLanguages.whisperLanguages, autoLabel)
+            ModelFamily.SENSE_VOICE ->
+                SpeechLanguages.labelFor(settings.senseVoiceLanguage, SpeechLanguages.senseVoiceLanguages, autoLabel)
+            ModelFamily.CANARY -> SpeechLanguages.sanitizeForCanary(settings.canaryLanguage).uppercase()
+            else -> locContext.getString(R.string.ime_language_unsupported_short)
+        }
+    }
+
     private fun rebuildMenuPanel() {
         val panel = menuPanel ?: return
-        panel.removeAllViews()
-        val p = palette
-        val d = resources.displayMetrics.density
-        fun px(v: Int) = (v * d).toInt()
-        val fontMedium = ResourcesCompat.getFont(this, R.font.geist_medium)
-        val fontRegular = ResourcesCompat.getFont(this, R.font.geist_regular)
         val activeModelLabel = resolveActiveModel()?.shortName ?: locContext.getString(R.string.ime_no_model_chip)
-
-        fun tile(iconRes: Int, title: String, subtitle: String?, onClick: () -> Unit): View {
-            return LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                setPadding(px(8), px(10), px(8), px(10))
-                background = rippleRounded(p.keyBg, p.ripple, 14f)
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
-                    leftMargin = px(4)
-                    rightMargin = px(4)
-                }
-                setOnClickListener {
-                    hapticTick()
-                    onClick()
-                }
-                addView(
-                    ImageView(this@UnkeysImeService).apply {
-                        setImageResource(iconRes)
-                        imageTintList = ColorStateList.valueOf(p.accent)
-                        scaleType = ImageView.ScaleType.FIT_CENTER
-                        layoutParams = LinearLayout.LayoutParams(px(24), px(24)).apply {
-                            bottomMargin = px(6)
-                        }
-                    },
-                )
-                addView(
-                    TextView(this@UnkeysImeService).apply {
-                        text = title
-                        typeface = fontMedium
-                        textSize = 13.5f
-                        setTextColor(p.textPrimary)
-                        gravity = Gravity.CENTER
-                        maxLines = 1
-                        ellipsize = TextUtils.TruncateAt.END
-                    },
-                )
-                if (!subtitle.isNullOrBlank()) {
-                    addView(
-                        TextView(this@UnkeysImeService).apply {
-                            text = subtitle
-                            typeface = fontRegular
-                            textSize = 11f
-                            setTextColor(p.textSecondary)
-                            gravity = Gravity.CENTER
-                            maxLines = 1
-                            ellipsize = TextUtils.TruncateAt.END
-                            layoutParams = LinearLayout.LayoutParams(
-                                LinearLayout.LayoutParams.MATCH_PARENT,
-                                LinearLayout.LayoutParams.WRAP_CONTENT,
-                            ).apply {
-                                topMargin = px(1)
-                            }
-                        },
-                    )
-                }
-            }
-        }
-
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(px(4), px(2), px(2), px(6))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                px(36),
-            )
-        }
-        header.addView(
-            TextView(this).apply {
-                text = locContext.getString(R.string.layout_key_menu)
-                typeface = fontMedium
-                textSize = 14f
-                setTextColor(p.textPrimary)
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        ImePanels.buildMenuPanel(
+            context = this,
+            locContext = locContext,
+            panel = panel,
+            palette = palette,
+            activeModelLabel = activeModelLabel,
+            activeLanguageLabel = currentLanguageBadge(),
+            hapticTick = ::hapticTick,
+            onClose = { setPanel(VoicePanel.MAIN) },
+            onPickModel = {
+                setPanel(VoicePanel.MAIN)
+                showModelPickerDialog()
+            },
+            onPickLanguage = {
+                setPanel(VoicePanel.MAIN)
+                showLanguagePickerDialog()
+            },
+            onOpenClipboard = { setPanel(VoicePanel.CLIPBOARD) },
+            onOpenHistory = { setPanel(VoicePanel.HISTORY) },
+            onOpenSettings = {
+                setPanel(VoicePanel.MAIN)
+                openSettingsActivity()
             },
         )
-        header.addView(makePanelCloseButton())
-        panel.addView(header)
-
-        val grid = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, px(2), 0, px(4))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f,
-            )
-        }
-        val row1 = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f,
-            ).apply {
-                bottomMargin = px(8)
-            }
-        }
-        val row2 = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f,
-            )
-        }
-
-        row1.addView(tile(R.drawable.ic_ui_memory, locContext.getString(R.string.ime_menu_model), activeModelLabel) {
-            setPanel(VoicePanel.MAIN)
-            showModelPickerDialog()
-        })
-        row1.addView(tile(R.drawable.ic_ui_clipboard, locContext.getString(R.string.ime_menu_clipboard), null) {
-            setPanel(VoicePanel.CLIPBOARD)
-        })
-        row2.addView(tile(R.drawable.ic_ui_history, locContext.getString(R.string.tab_history), null) {
-            setPanel(VoicePanel.HISTORY)
-        })
-        row2.addView(tile(R.drawable.ic_settings, locContext.getString(R.string.ime_menu_settings), null) {
-            setPanel(VoicePanel.MAIN)
-            openSettingsActivity()
-        })
-
-        grid.addView(row1)
-        grid.addView(row2)
-        panel.addView(grid)
     }
 
     private fun rebuildHistoryPanel() {
         val panel = historyPanel ?: return
-        panel.removeAllViews()
-        val p = palette
-        val d = resources.displayMetrics.density
-        fun px(v: Int) = (v * d).toInt()
-        val fontMedium = ResourcesCompat.getFont(this, R.font.geist_medium)
-        val fontRegular = ResourcesCompat.getFont(this, R.font.geist_regular)
-        val entries = app.historyStore.entries.value
-
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(px(4), px(4), px(4), px(6))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                px(36),
-            )
-        }
-        header.addView(
-            TextView(this).apply {
-                text = locContext.getString(R.string.tab_history)
-                typeface = fontMedium
-                textSize = 14f
-                setTextColor(p.textPrimary)
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        ImePanels.buildHistoryPanel(
+            context = this,
+            locContext = locContext,
+            panel = panel,
+            palette = palette,
+            entries = app.historyStore.entries.value,
+            hapticTick = ::hapticTick,
+            onClose = { setPanel(VoicePanel.MAIN) },
+            onClear = {
+                serviceScope.launch {
+                    app.historyStore.clear()
+                    if (panelState == VoicePanel.HISTORY) rebuildHistoryPanel()
+                }
+            },
+            onInsert = { text ->
+                currentInputConnection?.commitText(text, 1)
+                setPanel(VoicePanel.MAIN)
+            },
+            onTogglePin = { id ->
+                serviceScope.launch {
+                    app.historyStore.togglePin(id)
+                    if (panelState == VoicePanel.HISTORY) rebuildHistoryPanel()
+                }
+            },
+            onDelete = { id ->
+                serviceScope.launch {
+                    app.historyStore.delete(id)
+                    if (panelState == VoicePanel.HISTORY) rebuildHistoryPanel()
+                }
             },
         )
-        if (entries.isNotEmpty()) {
-            header.addView(
-                TextView(this).apply {
-                    text = locContext.getString(R.string.ime_clipboard_clear)
-                    typeface = fontMedium
-                    textSize = 12.5f
-                    setTextColor(p.accent)
-                    setPadding(px(10), px(4), px(10), px(4))
-                    background = rippleRounded(Color.TRANSPARENT, p.ripple, 8f)
-                    setOnClickListener {
-                        hapticTick()
-                        serviceScope.launch {
-                            app.historyStore.clear()
-                            if (panelState == VoicePanel.HISTORY) rebuildHistoryPanel()
-                        }
-                    }
-                },
-            )
-        }
-        header.addView(makePanelCloseButton())
-        panel.addView(header)
-
-        if (entries.isEmpty()) {
-            panel.addView(
-                TextView(this).apply {
-                    text = locContext.getString(R.string.history_empty)
-                    typeface = fontRegular
-                    textSize = 14f
-                    setTextColor(p.textSecondary)
-                    gravity = Gravity.CENTER
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        0,
-                        1f,
-                    )
-                },
-            )
-            return
-        }
-
-        val scroll = ScrollView(this).apply {
-            isVerticalScrollBarEnabled = false
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f,
-            )
-        }
-        val list = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, px(2), 0, px(4))
-        }
-        for (entry in entries.take(30)) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(px(12), px(9), px(6), px(9))
-                background = rippleRounded(p.keyBg, p.ripple, 10f)
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                ).apply {
-                    bottomMargin = px(6)
-                }
-                setOnClickListener {
-                    hapticTick()
-                    currentInputConnection?.commitText(entry.text, 1)
-                    setPanel(VoicePanel.MAIN)
-                }
-            }
-            row.addView(
-                TextView(this).apply {
-                    text = entry.text
-                    typeface = fontRegular
-                    textSize = 13.5f
-                    setTextColor(p.textPrimary)
-                    maxLines = 2
-                    ellipsize = TextUtils.TruncateAt.END
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        marginEnd = px(6)
-                    }
-                },
-            )
-            row.addView(
-                ImageButton(this).apply {
-                    setImageResource(if (entry.pinned) R.drawable.ic_ui_pin_filled else R.drawable.ic_ui_pin)
-                    imageTintList = ColorStateList.valueOf(
-                        if (entry.pinned) p.accent else ColorUtils.setAlphaComponent(p.textSecondary, 145),
-                    )
-                    scaleType = ImageView.ScaleType.FIT_CENTER
-                    setPadding(px(8), px(8), px(8), px(8))
-                    background = rippleOval(Color.TRANSPARENT, p.ripple)
-                    layoutParams = LinearLayout.LayoutParams(px(36), px(36)).apply {
-                        marginEnd = px(2)
-                    }
-                    setOnClickListener {
-                        hapticTick()
-                        serviceScope.launch {
-                            app.historyStore.togglePin(entry.id)
-                            if (panelState == VoicePanel.HISTORY) rebuildHistoryPanel()
-                        }
-                    }
-                },
-            )
-            row.addView(
-                ImageButton(this).apply {
-                    setImageResource(R.drawable.ic_close)
-                    imageTintList = ColorStateList.valueOf(p.textSecondary)
-                    scaleType = ImageView.ScaleType.FIT_CENTER
-                    setPadding(px(8), px(8), px(8), px(8))
-                    background = rippleOval(Color.TRANSPARENT, p.ripple)
-                    layoutParams = LinearLayout.LayoutParams(px(36), px(36))
-                    setOnClickListener {
-                        hapticTick()
-                        serviceScope.launch {
-                            app.historyStore.delete(entry.id)
-                            if (panelState == VoicePanel.HISTORY) rebuildHistoryPanel()
-                        }
-                    }
-                },
-            )
-            list.addView(row)
-        }
-        scroll.addView(list)
-        panel.addView(scroll)
     }
 
     private fun rebuildClipboardPanel() {
         val panel = clipboardPanel ?: return
-        panel.removeAllViews()
-        val p = palette
-        val d = resources.displayMetrics.density
-        fun px(v: Int) = (v * d).toInt()
-        val fontMedium = ResourcesCompat.getFont(this, R.font.geist_medium)
-        val fontRegular = ResourcesCompat.getFont(this, R.font.geist_regular)
         val clips = if (settings.clipboardHistoryEnabled) app.clipboardStore.getAll() else emptyList()
-
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(px(4), px(4), px(4), px(6))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                px(36),
-            )
-        }
-        header.addView(
-            TextView(this).apply {
-                text = locContext.getString(R.string.ime_menu_clipboard)
-                typeface = fontMedium
-                textSize = 14f
-                setTextColor(p.textPrimary)
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        ImePanels.buildClipboardPanel(
+            context = this,
+            locContext = locContext,
+            panel = panel,
+            palette = palette,
+            enabled = settings.clipboardHistoryEnabled,
+            clips = clips,
+            hapticTick = ::hapticTick,
+            onClose = { setPanel(VoicePanel.MAIN) },
+            onClear = {
+                app.clipboardStore.clearUnpinned()
+                rebuildClipboardPanel()
+            },
+            onInsert = { text ->
+                currentInputConnection?.commitText(text, 1)
+                setPanel(VoicePanel.MAIN)
+            },
+            onTogglePin = { text ->
+                app.clipboardStore.togglePin(text)
+                rebuildClipboardPanel()
+            },
+            onDelete = { text ->
+                app.clipboardStore.remove(text)
+                rebuildClipboardPanel()
             },
         )
-        if (settings.clipboardHistoryEnabled && clips.isNotEmpty()) {
-            header.addView(
-                TextView(this).apply {
-                    text = locContext.getString(R.string.ime_clipboard_clear)
-                    typeface = fontMedium
-                    textSize = 12.5f
-                    setTextColor(p.accent)
-                    setPadding(px(10), px(4), px(10), px(4))
-                    background = rippleRounded(Color.TRANSPARENT, p.ripple, 8f)
-                    setOnClickListener {
-                        hapticTick()
-                        app.clipboardStore.clearUnpinned()
-                        rebuildClipboardPanel()
-                    }
-                },
-            )
-        }
-        header.addView(makePanelCloseButton())
-        panel.addView(header)
-
-        if (!settings.clipboardHistoryEnabled) {
-            panel.addView(
-                TextView(this).apply {
-                    text = locContext.getString(R.string.ime_clipboard_disabled)
-                    typeface = fontRegular
-                    textSize = 14f
-                    setTextColor(p.textSecondary)
-                    gravity = Gravity.CENTER
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        0,
-                        1f,
-                    )
-                },
-            )
-            return
-        }
-
-        if (clips.isEmpty()) {
-            panel.addView(
-                TextView(this).apply {
-                    text = locContext.getString(R.string.ime_clipboard_empty)
-                    typeface = fontRegular
-                    textSize = 14f
-                    setTextColor(p.textSecondary)
-                    gravity = Gravity.CENTER
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        0,
-                        1f,
-                    )
-                },
-            )
-            return
-        }
-
-        val scroll = ScrollView(this).apply {
-            isVerticalScrollBarEnabled = false
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f,
-            )
-        }
-        val list = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, px(2), 0, px(4))
-        }
-        for (clip in clips) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(px(12), px(9), px(6), px(9))
-                background = rippleRounded(p.keyBg, p.ripple, 10f)
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                ).apply {
-                    bottomMargin = px(6)
-                }
-                setOnClickListener {
-                    hapticTick()
-                    currentInputConnection?.commitText(clip.text, 1)
-                    setPanel(VoicePanel.MAIN)
-                }
-            }
-            row.addView(
-                TextView(this).apply {
-                    text = clip.text
-                    typeface = fontRegular
-                    textSize = 13.5f
-                    setTextColor(p.textPrimary)
-                    maxLines = 2
-                    ellipsize = TextUtils.TruncateAt.END
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        marginEnd = px(6)
-                    }
-                },
-            )
-            row.addView(
-                ImageButton(this).apply {
-                    setImageResource(if (clip.pinned) R.drawable.ic_ui_pin_filled else R.drawable.ic_ui_pin)
-                    imageTintList = ColorStateList.valueOf(
-                        if (clip.pinned) p.accent else ColorUtils.setAlphaComponent(p.textSecondary, 145),
-                    )
-                    scaleType = ImageView.ScaleType.FIT_CENTER
-                    setPadding(px(8), px(8), px(8), px(8))
-                    background = rippleOval(Color.TRANSPARENT, p.ripple)
-                    layoutParams = LinearLayout.LayoutParams(px(36), px(36)).apply {
-                        marginEnd = px(2)
-                    }
-                    setOnClickListener {
-                        hapticTick()
-                        app.clipboardStore.togglePin(clip.text)
-                        rebuildClipboardPanel()
-                    }
-                },
-            )
-            row.addView(
-                ImageButton(this).apply {
-                    setImageResource(R.drawable.ic_close)
-                    imageTintList = ColorStateList.valueOf(p.textSecondary)
-                    scaleType = ImageView.ScaleType.FIT_CENTER
-                    setPadding(px(8), px(8), px(8), px(8))
-                    background = rippleOval(Color.TRANSPARENT, p.ripple)
-                    layoutParams = LinearLayout.LayoutParams(px(36), px(36))
-                    setOnClickListener {
-                        hapticTick()
-                        app.clipboardStore.remove(clip.text)
-                        rebuildClipboardPanel()
-                    }
-                },
-            )
-            list.addView(row)
-        }
-        scroll.addView(list)
-        panel.addView(scroll)
     }
 
     private fun showModelPickerDialog() {
@@ -1590,6 +922,146 @@ class UnkeysImeService : InputMethodService() {
         showAttachedDialog(builder.create(), token)
     }
 
+    private fun showLanguagePickerDialog() {
+        if (state == ImeState.RECORDING) cancelRecording()
+        val model = resolveActiveModel()
+        if (model == null || !supportsLanguageSelection(model)) {
+            showLanguageModelRequiredDialog(model)
+            return
+        }
+        val token = rootView?.windowToken ?: return
+        val autoLabel = locContext.getString(R.string.lang_auto)
+        activeDialog?.dismiss()
+
+        when (model.family) {
+            ModelFamily.WHISPER -> {
+                val options = listOf(ImeDialogs.Option("", autoLabel)) +
+                    SpeechLanguages.whisperLanguages.map { ImeDialogs.Option(it.code, it.label) }
+                ImeDialogs.showRadioDialog(
+                    context = this,
+                    locContext = locContext,
+                    palette = palette,
+                    title = locContext.getString(R.string.ime_dialog_select_language),
+                    subtitle = model.displayName,
+                    options = options,
+                    selectedKey = settings.whisperLanguage,
+                    hapticTick = ::hapticTick,
+                    onSelect = { code ->
+                        serviceScope.launch {
+                            app.settingsStore.setWhisperLanguage(code)
+                            preloadJob?.cancel()
+                            startPreload(model)
+                        }
+                    },
+                    onAttach = { showAttachedDialog(it, token) },
+                )
+            }
+
+            ModelFamily.SENSE_VOICE -> {
+                val options = listOf(ImeDialogs.Option("", autoLabel)) +
+                    SpeechLanguages.senseVoiceLanguages.map { ImeDialogs.Option(it.code, it.label) }
+                ImeDialogs.showRadioDialog(
+                    context = this,
+                    locContext = locContext,
+                    palette = palette,
+                    title = locContext.getString(R.string.ime_dialog_select_language),
+                    subtitle = model.displayName,
+                    options = options,
+                    selectedKey = settings.senseVoiceLanguage,
+                    hapticTick = ::hapticTick,
+                    onSelect = { code ->
+                        serviceScope.launch {
+                            app.settingsStore.setSenseVoiceLanguage(code)
+                            preloadJob?.cancel()
+                            startPreload(model)
+                        }
+                    },
+                    onAttach = { showAttachedDialog(it, token) },
+                )
+            }
+
+            ModelFamily.CANARY -> {
+                val options = SpeechLanguages.canaryLanguages.map { ImeDialogs.Option(it.code, it.label) }
+                val currentSrc = SpeechLanguages.sanitizeForCanary(settings.canaryLanguage)
+                ImeDialogs.showRadioDialog(
+                    context = this,
+                    locContext = locContext,
+                    palette = palette,
+                    title = locContext.getString(R.string.ime_dialog_select_language),
+                    subtitle = model.displayName,
+                    options = options,
+                    selectedKey = currentSrc,
+                    hapticTick = ::hapticTick,
+                    onSelect = { code ->
+                        serviceScope.launch {
+                            app.settingsStore.setCanaryLanguage(code)
+                            preloadJob?.cancel()
+                            startPreload(model)
+                        }
+                    },
+                    onAttach = { showAttachedDialog(it, token) },
+                )
+            }
+
+            else -> showLanguageModelRequiredDialog(model)
+        }
+    }
+
+    private fun supportsLanguageSelection(spec: ModelSpec): Boolean =
+        spec.supportsLanguageSelection ||
+            spec.family == ModelFamily.WHISPER ||
+            spec.family == ModelFamily.SENSE_VOICE ||
+            spec.family == ModelFamily.CANARY
+
+    private fun showLanguageModelRequiredDialog(currentModel: ModelSpec?) {
+        val token = rootView?.windowToken ?: return
+        activeDialog?.dismiss()
+        app.modelManager.refreshDownloaded()
+        val downloaded = app.modelManager.downloadedIds.value
+        val compatible = ModelCatalog.models
+            .filter(::supportsLanguageSelection)
+            .sortedWith(compareByDescending<ModelSpec> { it.id in downloaded }.thenBy { it.downloadSizeMb })
+
+        val subtitle = if (currentModel != null) {
+            locContext.getString(R.string.ime_language_model_required_msg, currentModel.displayName)
+        } else {
+            locContext.getString(R.string.ime_language_no_model_msg)
+        }
+
+        ImeDialogs.showCompatibleModelsDialog(
+            context = this,
+            locContext = locContext,
+            palette = palette,
+            scope = serviceScope,
+            title = locContext.getString(R.string.ime_dialog_select_language),
+            subtitle = subtitle,
+            models = compatible,
+            downloadedIdsFlow = app.modelManager.downloadedIds,
+            downloadStatesFlow = app.modelManager.downloadStates,
+            hapticTick = ::hapticTick,
+            onSelectDownloaded = { spec ->
+                serviceScope.launch {
+                    app.settingsStore.setActiveModelId(spec.id)
+                    settings = settings.copy(activeModelId = spec.id)
+                    preloadJob?.cancel()
+                    startPreload(spec)
+                    if (panelState == VoicePanel.MENU) rebuildMenuPanel()
+                    showLanguagePickerDialog()
+                }
+            },
+            onStartDownload = { spec ->
+                app.modelManager.startDownload(spec) {
+                    app.analytics.trackModelDownloaded(spec.id, success = true)
+                }
+            },
+            onCancelDownload = { modelId ->
+                app.modelManager.cancelDownload(modelId)
+            },
+            onManageModels = { openSettingsActivity() },
+            onAttach = { showAttachedDialog(it, token) },
+        )
+    }
+
     private fun themedDialogContext(): Context {
         val dialogTheme = if (palette.isDark) {
             android.R.style.Theme_DeviceDefault_Dialog_Alert
@@ -1617,7 +1089,7 @@ class UnkeysImeService : InputMethodService() {
     }
 
     private fun listeningStatusText(sec: Int): String =
-        locContext.getString(R.string.ime_status_listening, formatDuration(sec))
+        locContext.getString(R.string.ime_status_listening, ImeTextEditing.formatDuration(sec))
 
     private fun startRecordingIfReady(): Boolean {
         if (state != ImeState.IDLE) return false
@@ -1676,7 +1148,7 @@ class UnkeysImeService : InputMethodService() {
                 showTransientStatus(locContext.getString(R.string.ime_status_too_short))
                 return@launch
             }
-            val energy = measureAudioEnergy(samples)
+            val energy = ImeTextEditing.measureAudioEnergy(samples)
             if (energy.isSilence) {
                 state = ImeState.IDLE
                 showTransientStatus(locContext.getString(R.string.ime_status_no_speech))
@@ -1694,9 +1166,9 @@ class UnkeysImeService : InputMethodService() {
                     statusText?.text = locContext.getString(R.string.ime_status_loading)
                     loadJob.join()
                 }
+                val latestSettings = app.settingsStore.settingsFlow.first()
                 if (app.sttEngine.loadedModelId != activeModel.id) {
                     statusText?.text = locContext.getString(R.string.ime_status_loading)
-                    val latestSettings = app.settingsStore.settingsFlow.first()
                     app.sttEngine.load(
                         SttLoadConfig(
                             spec = activeModel,
@@ -1708,16 +1180,17 @@ class UnkeysImeService : InputMethodService() {
                 }
 
                 val result = app.sttEngine.transcribe(samples, 16000)
+                val totalInferenceMs = result.inferenceMs
                 val rawText = result.text.trim()
-                if (isLikelySilenceHallucination(rawText, energy)) {
+                if (ImeTextEditing.isLikelySilenceHallucination(rawText, energy)) {
                     state = ImeState.IDLE
                     showTransientStatus(locContext.getString(R.string.ime_status_no_speech))
                     return@launch
                 }
-                val latestPrefs = app.settingsStore.settingsFlow.first()
+
                 val text = TextPostProcessor.apply(
                     input = rawText,
-                    rules = latestPrefs.rules,
+                    rules = latestSettings.rules,
                 ).trim()
                 if (text.isEmpty()) {
                     state = ImeState.IDLE
@@ -1725,11 +1198,11 @@ class UnkeysImeService : InputMethodService() {
                     return@launch
                 }
 
-                if (latestPrefs.historyEnabled) {
+                if (latestSettings.historyEnabled) {
                     app.historyStore.add(
                         text = text,
                         modelName = activeModel.shortName,
-                        inferenceMs = result.inferenceMs,
+                        inferenceMs = totalInferenceMs,
                     )
                 }
 
@@ -1737,7 +1210,7 @@ class UnkeysImeService : InputMethodService() {
                 app.analytics.trackDictationCompleted(
                     modelId = activeModel.id,
                     audioSeconds = samples.size / 16000f,
-                    inferenceMs = result.inferenceMs,
+                    inferenceMs = totalInferenceMs,
                     wordCount = wordCount,
                 )
 
@@ -1749,9 +1222,9 @@ class UnkeysImeService : InputMethodService() {
                     showTransientStatus(locContext.getString(R.string.ime_status_saved_above))
                 } else {
                     lastCommittedDictation = committed
-                    val secStr = locContext.getString(R.string.ime_seconds_short, result.inferenceMs / 1000.0)
+                    val secStr = locContext.getString(R.string.ime_seconds_short, totalInferenceMs / 1000.0)
                     state = ImeState.IDLE
-                    if (latestPrefs.autoSwitchBack) {
+                    if (latestSettings.autoSwitchBack) {
                         showTransientStatus(secStr, durationMs = 1200L)
                         autoSwitchBackJob?.cancel()
                         autoSwitchBackJob = serviceScope.launch {
@@ -1789,7 +1262,6 @@ class UnkeysImeService : InputMethodService() {
     }
 
     private fun startPreload(spec: ModelSpec) {
-        if (app.sttEngine.loadedModelId == spec.id) return
         if (preloadJob?.isActive == true) return
         preloadJob = serviceScope.launch {
             try {
@@ -1813,120 +1285,22 @@ class UnkeysImeService : InputMethodService() {
         if (minutes <= 0) return
         unloadTimerJob = serviceScope.launch {
             delay(minutes * 60_000L)
-            if (state == ImeState.IDLE) app.sttEngine.unload()
-        }
-    }
-
-    private data class AudioEnergy(
-        val rms: Float,
-        val peak: Float,
-        val activeFrames: Int,
-        val isSilence: Boolean,
-    )
-
-    private fun measureAudioEnergy(samples: FloatArray): AudioEnergy {
-        if (samples.isEmpty()) return AudioEnergy(0f, 0f, 0, true)
-        var sumSq = 0.0
-        var peak = 0f
-        val frameSize = 320
-        var activeFrames = 0
-        var i = 0
-        while (i < samples.size) {
-            val end = minOf(i + frameSize, samples.size)
-            var frameSq = 0.0
-            for (j in i until end) {
-                val s = samples[j]
-                val a = kotlin.math.abs(s)
-                if (a > peak) peak = a
-                val sq = (s * s).toDouble()
-                sumSq += sq
-                frameSq += sq
+            if (state == ImeState.IDLE) {
+                app.sttEngine.unload()
             }
-            val frameRms = kotlin.math.sqrt(frameSq / (end - i)).toFloat()
-            if (frameRms >= 0.015f) activeFrames++
-            i = end
         }
-        val rms = kotlin.math.sqrt(sumSq / samples.size).toFloat()
-        val isSilence = peak < 0.035f || rms < 0.008f || activeFrames < 2
-        return AudioEnergy(rms = rms, peak = peak, activeFrames = activeFrames, isSilence = isSilence)
-    }
-
-    private fun isLikelySilenceHallucination(raw: String, energy: AudioEnergy): Boolean {
-        val cleaned = raw.lowercase(Locale.ROOT)
-            .replace(Regex("[^\\p{L}\\p{N}\\s]+"), "")
-            .replace(Regex("\\s+"), " ")
-            .trim()
-        if (cleaned.isEmpty()) return true
-
-        val alwaysHallucinations = setOf(
-            "продолжение следует",
-            "субтитры сделал",
-            "субтитры создавал",
-            "субтитры подготовил",
-            "редактор субтитров",
-            "подписывайтесь на канал",
-            "thanks for watching",
-            "thank you for watching",
-            "subtitles by",
-        )
-        if (alwaysHallucinations.any { cleaned.startsWith(it) || cleaned == it }) return true
-
-        if (energy.rms < 0.02f && energy.activeFrames < 6) {
-            val quietHallucinations = setOf(
-                "ok", "okay", "окей", "ок", "угу", "ага", "мм", "мгм", "hmm", "uh", "um",
-                "you", "bye", "thank you", "thanks", "спасибо", "пока", "да", "нет",
-            )
-            if (cleaned in quietHallucinations) return true
-        }
-        return false
     }
 
     private fun commitSmartText(raw: String): String? {
         val ic = currentInputConnection ?: return null
         val before = ic.getTextBeforeCursor(4, 0)?.toString().orEmpty()
-        val cased = if (settings.smartCase) applySmartCase(raw, before) else raw
-        val toCommit = if (settings.autoSpace) {
-            val needsSpace = before.isNotEmpty() && !before.last().isWhitespace() && !cased.first().isPunctuationStart()
-            if (needsSpace) " $cased" else cased
-        } else {
-            cased
-        }
+        val toCommit = ImeTextEditing.formatForCommit(
+            raw = raw,
+            before = before,
+            smartCase = settings.smartCase,
+            autoSpace = settings.autoSpace,
+        )
         return if (ic.commitText(toCommit, 1)) toCommit else null
-    }
-
-    private fun applySmartCase(raw: String, before: String): String {
-        if (raw.isEmpty()) return raw
-        val first = raw[0]
-        if (!first.isLetter()) return raw
-
-        val trimmedBefore = before.trimEnd()
-        val isSentenceStart = trimmedBefore.isEmpty() ||
-            before.endsWith('\n') ||
-            trimmedBefore.last() == '.' ||
-            trimmedBefore.last() == '!' ||
-            trimmedBefore.last() == '?'
-
-        if (isSentenceStart) {
-            // Preserve intentional camelCase / branded words like "iPhone"
-            if (first.isLowerCase() && (raw.length == 1 || raw[1].isLowerCase() || !raw[1].isLetter())) {
-                return first.uppercaseChar() + raw.substring(1)
-            }
-            return raw
-        }
-
-        val lastChar = trimmedBefore.last()
-        val isMidSentence = lastChar == ',' || lastChar == ';' || lastChar == ':' ||
-            lastChar == '-' || lastChar == '—' || lastChar.isLetterOrDigit()
-        if (isMidSentence && first.isUpperCase()) {
-            // Preserve acronyms (API, NASA) and English standalone pronoun "I" / "I'm"
-            val isAcronym = raw.length >= 2 && raw[1].isUpperCase()
-            val isEnglishPronounI = first == 'I' &&
-                (raw.length == 1 || !raw[1].isLetter() || raw[1] == '\'')
-            if (!isAcronym && !isEnglishPronounI) {
-                return first.lowercaseChar() + raw.substring(1)
-            }
-        }
-        return raw
     }
 
     private fun undoLastDictation() {
@@ -1946,8 +1320,21 @@ class UnkeysImeService : InputMethodService() {
         }
     }
 
-    private fun Char.isPunctuationStart(): Boolean =
-        this == '.' || this == ',' || this == '!' || this == '?' || this == ':' || this == ';' || this == ')'
+    private fun deleteWordBeforeCursor() {
+        val ic = currentInputConnection ?: return
+        val before = ic.getTextBeforeCursor(80, 0)?.toString().orEmpty()
+        if (before.isEmpty()) return
+        val deleteCount = ImeTextEditing.computeWordDeleteOffsets(before).firstOrNull() ?: 1
+        ic.deleteSurroundingText(deleteCount, 0)
+    }
+
+    private fun moveCursorBy(dir: Int) {
+        val ic = currentInputConnection ?: return
+        val keyCode = if (dir > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
+        ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+        ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+        hapticCursorTick()
+    }
 
     private fun sendBackspace() {
         val ic = currentInputConnection ?: return
@@ -1968,25 +1355,6 @@ class UnkeysImeService : InputMethodService() {
         } else {
             ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
             ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
-        }
-    }
-
-    private fun makePanelCloseButton(): ImageButton {
-        val p = palette
-        val d = resources.displayMetrics.density
-        val size = (34 * d).toInt()
-        val pad = (8 * d).toInt()
-        return ImageButton(this).apply {
-            setImageResource(R.drawable.ic_close)
-            imageTintList = ColorStateList.valueOf(p.textSecondary)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            setPadding(pad, pad, pad, pad)
-            background = rippleOval(Color.TRANSPARENT, p.ripple)
-            layoutParams = LinearLayout.LayoutParams(size, size)
-            setOnClickListener {
-                hapticTick()
-                setPanel(VoicePanel.MAIN)
-            }
         }
     }
 
@@ -2034,7 +1402,7 @@ class UnkeysImeService : InputMethodService() {
                 btn?.apply {
                     isEnabled = true
                     alpha = 1f
-                    background = rippleOval(p.accent, ColorUtils.setAlphaComponent(p.onAccent, 48))
+                    background = ImeTheme.rippleOval(p.accent, ColorUtils.setAlphaComponent(p.onAccent, 48))
                     setImageResource(R.drawable.ic_mic)
                     imageTintList = ColorStateList.valueOf(p.onAccent)
                 }
@@ -2046,12 +1414,12 @@ class UnkeysImeService : InputMethodService() {
                 btn?.apply {
                     isEnabled = true
                     alpha = 1f
-                    background = rippleOval(p.recording, ColorUtils.setAlphaComponent(Color.WHITE, 60))
+                    background = ImeTheme.rippleOval(p.recording, ColorUtils.setAlphaComponent(Color.WHITE, 60))
                     setImageResource(R.drawable.ic_stop)
                     imageTintList = ColorStateList.valueOf(Color.WHITE)
                 }
                 progress?.visibility = View.GONE
-                ring?.background = ovalShape(p.recordingSoft)
+                ring?.background = ImeTheme.ovalShape(p.recordingSoft)
                 ring?.alpha = 0.85f
                 showFloatingPill(listeningStatusText(currentDurationSec), showCancel = true)
             }
@@ -2059,7 +1427,7 @@ class UnkeysImeService : InputMethodService() {
                 btn?.apply {
                     isEnabled = false
                     alpha = 0.7f
-                    background = rippleOval(p.accent, ColorUtils.setAlphaComponent(p.onAccent, 32))
+                    background = ImeTheme.rippleOval(p.accent, ColorUtils.setAlphaComponent(p.onAccent, 32))
                     setImageResource(R.drawable.ic_mic)
                     imageTintList = ColorStateList.valueOf(p.onAccent)
                 }
@@ -2117,9 +1485,12 @@ class UnkeysImeService : InputMethodService() {
         }
     }
 
-    private fun openSettingsActivity() {
+    private fun openSettingsActivity(openModelId: String? = null) {
         val intent = Intent(this, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            if (!openModelId.isNullOrBlank()) {
+                putExtra(MainActivity.EXTRA_OPEN_MODEL_ID, openModelId)
+            }
         }
         startActivity(intent)
     }
@@ -2143,6 +1514,11 @@ class UnkeysImeService : InputMethodService() {
         return false
     }
 
+    private fun hapticCursorTick() {
+        if (!settings.hapticsEnabled) return
+        rootView?.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
+    }
+
     private fun hapticTick() {
         if (!settings.hapticsEnabled) return
         val v = rootView
@@ -2152,28 +1528,4 @@ class UnkeysImeService : InputMethodService() {
             vm?.defaultVibrator?.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK))
         }
     }
-
-    private fun formatDuration(sec: Int): String = String.format(Locale.US, "%d:%02d", sec / 60, sec % 60)
-
-    private fun roundedShape(fillColor: Int, radiusDp: Float): GradientDrawable {
-        val density = resources.displayMetrics.density
-        return GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = radiusDp * density
-            setColor(fillColor)
-        }
-    }
-
-    private fun ovalShape(fillColor: Int): GradientDrawable {
-        return GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(fillColor)
-        }
-    }
-
-    private fun rippleRounded(fillColor: Int, rippleColor: Int, radiusDp: Float): RippleDrawable =
-        RippleDrawable(ColorStateList.valueOf(rippleColor), roundedShape(fillColor, radiusDp), null)
-
-    private fun rippleOval(fillColor: Int, rippleColor: Int): RippleDrawable =
-        RippleDrawable(ColorStateList.valueOf(rippleColor), ovalShape(fillColor), null)
 }
