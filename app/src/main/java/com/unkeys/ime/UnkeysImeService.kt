@@ -19,11 +19,9 @@ import android.os.Looper
 import android.os.VibrationEffect
 import android.os.VibratorManager
 import android.text.InputType
-import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
-import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
@@ -35,13 +33,11 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.core.content.ContextCompat
-import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.unkeys.R
 import com.unkeys.UnkeysApp
-import com.unkeys.data.ImeKeyType
 import com.unkeys.data.ImeLayoutConfig
 import com.unkeys.data.LocaleHelper
 import com.unkeys.data.ModelCatalog
@@ -63,13 +59,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.abs
 
 /**
  * Pure, minimalist 100% offline voice input IME powered by sherpa-onnx.
  *
  * Theme/shape helpers live in [ImeTheme], pure editing & audio heuristics in [ImeTextEditing],
- * touch gestures in [ImeTouchGestures], and overlay panel builders in [ImePanels].
+ * touch gestures in [ImeTouchGestures], grid rendering in [ImeGridRenderer],
+ * overlay panel builders in [ImePanels], and Material 3 dialogs in [ImeDialogs].
  */
 class UnkeysImeService : InputMethodService() {
     private enum class ImeState { IDLE, RECORDING, TRANSCRIBING }
@@ -120,10 +116,7 @@ class UnkeysImeService : InputMethodService() {
     private var lastUncommittedText: String? = null
     private var lastCommittedDictation: String? = null
     private var currentDurationSec = 0
-    private var holdDownX = 0f
-    private var holdDownY = 0f
     private var holdDragCancel = false
-    private var holdSessionStarted = false
     private var lastGridSignature = ""
     private var lastGridW = 0
     private var lastGridH = 0
@@ -291,7 +284,6 @@ class UnkeysImeService : InputMethodService() {
         }
     }
 
-    @SuppressLint("ClickableViewAccessibility")
     private fun rebuildMainGrid() {
         val container = mainPanel ?: return
         val w = if (container.width > 0) container.width else lastGridW
@@ -303,266 +295,88 @@ class UnkeysImeService : InputMethodService() {
 
         val layoutData = settings.imeLayout
         lastGridSignature = ImeLayoutConfig.encode(layoutData)
-        gestures.clearRepeatRunnables()
-        container.removeAllViews()
-        menuButton = null
-        switchButton = null
-        spaceButton = null
-        backspaceButton = null
-        enterButton = null
-        micButton = null
-        micRing = null
-        micProgress = null
-
-        val p = palette
-        val d = resources.displayMetrics.density
-        fun px(v: Float) = (v * d).toInt()
-        val gap = px(6f)
-        val cols = layoutData.cols
-        val rows = layoutData.rows
-        val cellW = (w - gap * (cols - 1)) / cols.toFloat()
-        val cellH = (h - gap * (rows - 1)) / rows.toFloat()
-        val keyRadius = 14f
-        val fontMedium = ResourcesCompat.getFont(this, R.font.geist_medium)
-
-        // Draw MIC first so its unclipped pulsing voice ring expands smoothly behind surrounding keys
-        val orderedItems = layoutData.items.sortedBy { if (it.type == ImeKeyType.MIC) 0 else 1 }
-        for (item in orderedItems) {
-            val itemW = (item.colSpan * cellW + (item.colSpan - 1) * gap).toInt()
-            val itemH = (item.rowSpan * cellH + (item.rowSpan - 1) * gap).toInt()
-            val lp = FrameLayout.LayoutParams(itemW, itemH).apply {
-                leftMargin = (item.col * (cellW + gap)).toInt()
-                topMargin = (item.row * (cellH + gap)).toInt()
-            }
-
-            val view: View = when (item.type) {
-                ImeKeyType.MIC -> buildMicCell(itemW, itemH, d)
-
-                ImeKeyType.MENU -> makeIconKey(R.drawable.ic_ui_menu, R.string.cd_settings, keyRadius) {
-                    hapticTick()
+        val refs = ImeGridRenderer.render(
+            context = this,
+            locContext = locContext,
+            container = container,
+            widthPx = w,
+            heightPx = h,
+            layoutData = layoutData,
+            palette = palette,
+            holdToTalk = settings.holdToTalk,
+            gestures = gestures,
+            callbacks = object : ImeGridRenderer.Callbacks {
+                override fun onMenuClick() {
                     setPanel(if (panelState == VoicePanel.MAIN) VoicePanel.MENU else VoicePanel.MAIN)
-                }.also { menuButton = it }
-
-                ImeKeyType.MODEL -> makeIconKey(R.drawable.ic_ui_memory, R.string.ime_menu_model, keyRadius) {
-                    hapticTick()
-                    showModelPickerDialog()
                 }
 
-                ImeKeyType.LANGUAGE -> makeIconKey(R.drawable.ic_ui_language, R.string.cd_language, keyRadius) {
-                    hapticTick()
-                    showLanguagePickerDialog()
-                }
+                override fun onModelClick() = showModelPickerDialog()
 
-                ImeKeyType.CLIPBOARD -> makeIconKey(R.drawable.ic_ui_clipboard, R.string.ime_menu_clipboard, keyRadius) {
-                    hapticTick()
-                    setPanel(VoicePanel.CLIPBOARD)
-                }
+                override fun onLanguageClick() = showLanguagePickerDialog()
 
-                ImeKeyType.HISTORY -> makeIconKey(R.drawable.ic_ui_history, R.string.tab_history, keyRadius) {
-                    hapticTick()
-                    setPanel(VoicePanel.HISTORY)
-                }
+                override fun onClipboardClick() = setPanel(VoicePanel.CLIPBOARD)
 
-                ImeKeyType.SETTINGS -> makeIconKey(R.drawable.ic_settings, R.string.ime_menu_settings, keyRadius) {
-                    hapticTick()
-                    openSettingsActivity()
-                }
+                override fun onHistoryClick() = setPanel(VoicePanel.HISTORY)
 
-                ImeKeyType.SWITCH -> makeIconKey(R.drawable.ic_keyboard, R.string.cd_prev_keyboard, keyRadius) {
-                    hapticTick()
+                override fun onSettingsClick() = openSettingsActivity()
+
+                override fun onSwitchClick() {
                     if (state == ImeState.RECORDING) cancelRecording()
                     switchBackToOtherKeyboard()
-                }.also { switchButton = it }
-
-                ImeKeyType.SPACE -> ImageButton(this).apply {
-                    setImageResource(R.drawable.ic_space)
-                    imageTintList = ColorStateList.valueOf(p.textPrimary)
-                    scaleType = ImageView.ScaleType.FIT_CENTER
-                    setPadding(px(13f), px(12f), px(13f), px(12f))
-                    background = ImeTheme.rippleRounded(this@UnkeysImeService, p.keyBg, p.ripple, keyRadius)
-                    contentDescription = locContext.getString(R.string.cd_space)
-                    gestures.attachSpaceTouchListener(this)
-                }.also { spaceButton = it }
-
-                ImeKeyType.BACKSPACE -> ImageButton(this).apply {
-                    setImageResource(R.drawable.ic_backspace)
-                    imageTintList = ColorStateList.valueOf(p.textPrimary)
-                    scaleType = ImageView.ScaleType.FIT_CENTER
-                    setPadding(px(13f), px(12f), px(13f), px(12f))
-                    background = ImeTheme.rippleRounded(this@UnkeysImeService, p.keyBg, p.ripple, keyRadius)
-                    contentDescription = locContext.getString(R.string.cd_backspace)
-                    gestures.attachBackspaceTouchListener(this)
-                }.also { backspaceButton = it }
-
-                ImeKeyType.ENTER -> makeIconKey(R.drawable.ic_enter, R.string.cd_enter, keyRadius) {
-                    hapticTick()
-                    sendEnter()
-                }.also { enterButton = it }
-
-                ImeKeyType.UNDO -> makeIconKey(R.drawable.ic_ui_undo, R.string.ime_action_undo, keyRadius) {
-                    hapticTick()
-                    undoLastDictation()
                 }
 
-                ImeKeyType.COMMA,
-                ImeKeyType.PERIOD,
-                ImeKeyType.QUESTION,
-                ImeKeyType.EXCLAMATION,
-                ImeKeyType.COLON,
-                ImeKeyType.SEMICOLON,
-                ImeKeyType.HYPHEN,
-                ImeKeyType.QUOTE,
-                -> {
-                    val text = item.type.commitText.orEmpty()
-                    TextView(this).apply {
-                        this.text = text
-                        typeface = fontMedium
-                        textSize = when (item.type) {
-                            ImeKeyType.COMMA,
-                            ImeKeyType.PERIOD,
-                            ImeKeyType.COLON,
-                            ImeKeyType.SEMICOLON,
-                            ImeKeyType.HYPHEN,
-                            -> 28f
-                            ImeKeyType.QUESTION,
-                            ImeKeyType.EXCLAMATION,
-                            -> 24f
-                            ImeKeyType.QUOTE -> 23f
-                            else -> 22f
-                        }
-                        setTextColor(p.textPrimary)
-                        gravity = Gravity.CENTER
-                        background = ImeTheme.rippleRounded(this@UnkeysImeService, p.keyBg, p.ripple, keyRadius)
-                        gestures.attachRepeatTouchListener(this) {
-                            currentInputConnection?.commitText(text, 1)
-                        }
+                override fun onEnterClick() = sendEnter()
+
+                override fun onUndoClick() = undoLastDictation()
+
+                override fun onCommitText(text: String) {
+                    currentInputConnection?.commitText(text, 1)
+                }
+
+                override fun onMicTap() = onMicClicked()
+
+                override fun onHoldStart(): Boolean {
+                    holdDragCancel = false
+                    return startRecordingIfReady()
+                }
+
+                override fun onHoldCancelStateChanged(shouldCancel: Boolean) {
+                    holdDragCancel = shouldCancel
+                    statusText?.text = if (shouldCancel) {
+                        locContext.getString(R.string.ime_status_release_to_cancel)
+                    } else {
+                        listeningStatusText(currentDurationSec)
                     }
+                    if (shouldCancel) hapticTick()
                 }
-            }
-            container.addView(view, lp)
-        }
+
+                override fun onHoldRelease(shouldCancel: Boolean) {
+                    hapticTick()
+                    if (shouldCancel) {
+                        cancelRecording()
+                        showTransientStatus(locContext.getString(R.string.ime_status_cancelled), 1200L)
+                    } else {
+                        stopAndTranscribe()
+                    }
+                    holdDragCancel = false
+                }
+
+                override fun onHoldAbort() = cancelRecording()
+
+                override fun isRecording(): Boolean = state == ImeState.RECORDING
+
+                override fun hapticTick() = this@UnkeysImeService.hapticTick()
+            },
+        )
+        menuButton = refs.menuButton
+        switchButton = refs.switchButton
+        spaceButton = refs.spaceButton
+        backspaceButton = refs.backspaceButton
+        enterButton = refs.enterButton
+        micButton = refs.micButton
+        micRing = refs.micRing
+        micProgress = refs.micProgress
         renderState()
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    private fun buildMicCell(itemW: Int, itemH: Int, d: Float): View {
-        fun px(v: Float) = (v * d).toInt()
-        val p = palette
-        val frame = FrameLayout(this).apply {
-            clipChildren = false
-            clipToPadding = false
-        }
-        val maxDiameter = minOf(itemW, itemH)
-        val micSize = (maxDiameter - px(12f)).coerceIn(px(36f), px(94f))
-        val ringSize = micSize + px(8f)
-        val progressSize = micSize + px(14f)
-
-        val ring = View(this).apply {
-            alpha = 0f
-            background = ImeTheme.ovalShape(p.recordingSoft)
-            layoutParams = FrameLayout.LayoutParams(ringSize, ringSize, Gravity.CENTER)
-        }
-        val progress = ProgressBar(this, null, android.R.attr.progressBarStyleLarge).apply {
-            isIndeterminate = true
-            indeterminateTintList = ColorStateList.valueOf(p.accent)
-            visibility = View.GONE
-            layoutParams = FrameLayout.LayoutParams(progressSize, progressSize, Gravity.CENTER)
-        }
-        val mic = ImageButton(this).apply {
-            setImageResource(R.drawable.ic_mic)
-            imageTintList = ColorStateList.valueOf(p.onAccent)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            val pad = (micSize * 0.27f).toInt()
-            setPadding(pad, pad, pad, pad)
-            background = ImeTheme.rippleOval(p.accent, ColorUtils.setAlphaComponent(p.onAccent, 48))
-            contentDescription = locContext.getString(R.string.cd_dictate)
-            layoutParams = FrameLayout.LayoutParams(micSize, micSize, Gravity.CENTER)
-            setOnClickListener {
-                if (!settings.holdToTalk) onMicClicked()
-            }
-            setOnTouchListener { v, event ->
-                if (!settings.holdToTalk) return@setOnTouchListener false
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        v.isPressed = true
-                        holdDownX = event.rawX
-                        holdDownY = event.rawY
-                        holdDragCancel = false
-                        holdSessionStarted = startRecordingIfReady()
-                        true
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        if (holdSessionStarted && state == ImeState.RECORDING) {
-                            val dx = abs(event.rawX - holdDownX)
-                            val dy = abs(event.rawY - holdDownY)
-                            val threshold = 72f * d
-                            val shouldCancel = dx > threshold || dy > threshold
-                            if (shouldCancel != holdDragCancel) {
-                                holdDragCancel = shouldCancel
-                                statusText?.text = if (shouldCancel) {
-                                    locContext.getString(R.string.ime_status_release_to_cancel)
-                                } else {
-                                    listeningStatusText(currentDurationSec)
-                                }
-                                if (shouldCancel) hapticTick()
-                            }
-                        }
-                        true
-                    }
-                    MotionEvent.ACTION_UP -> {
-                        v.isPressed = false
-                        if (holdSessionStarted && state == ImeState.RECORDING) {
-                            hapticTick()
-                            if (holdDragCancel) {
-                                cancelRecording()
-                                showTransientStatus(locContext.getString(R.string.ime_status_cancelled), 1200L)
-                            } else {
-                                stopAndTranscribe()
-                            }
-                        }
-                        holdSessionStarted = false
-                        holdDragCancel = false
-                        true
-                    }
-                    MotionEvent.ACTION_CANCEL -> {
-                        v.isPressed = false
-                        if (holdSessionStarted && state == ImeState.RECORDING) {
-                            cancelRecording()
-                        }
-                        holdSessionStarted = false
-                        holdDragCancel = false
-                        true
-                    }
-                    else -> false
-                }
-            }
-        }
-        frame.addView(ring)
-        frame.addView(progress)
-        frame.addView(mic)
-        micRing = ring
-        micProgress = progress
-        micButton = mic
-        return frame
-    }
-
-    private fun makeIconKey(
-        iconRes: Int,
-        descRes: Int,
-        radiusDp: Float,
-        onClick: () -> Unit,
-    ): ImageButton {
-        val p = palette
-        val d = resources.displayMetrics.density
-        return ImageButton(this).apply {
-            setImageResource(iconRes)
-            imageTintList = ColorStateList.valueOf(p.textPrimary)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            setPadding((13 * d).toInt(), (12 * d).toInt(), (13 * d).toInt(), (12 * d).toInt())
-            background = ImeTheme.rippleRounded(this@UnkeysImeService, p.keyBg, p.ripple, radiusDp)
-            contentDescription = locContext.getString(descRes)
-            setOnClickListener { onClick() }
-        }
     }
 
     private fun attachBottomInsets(view: View) {
@@ -814,6 +628,10 @@ class UnkeysImeService : InputMethodService() {
             },
             onOpenClipboard = { setPanel(VoicePanel.CLIPBOARD) },
             onOpenHistory = { setPanel(VoicePanel.HISTORY) },
+            onOpenLayout = {
+                setPanel(VoicePanel.MAIN)
+                openLayoutEditorActivity()
+            },
             onOpenSettings = {
                 setPanel(VoicePanel.MAIN)
                 openSettingsActivity()
@@ -894,32 +712,46 @@ class UnkeysImeService : InputMethodService() {
 
         app.modelManager.refreshDownloaded()
         val downloaded = app.modelManager.downloadedIds.value
-        val availableSpecs = ModelCatalog.models.filter { it.id in downloaded }
         val activeId = resolveActiveModel()?.id
+        val models = ModelCatalog.models.sortedWith(
+            compareByDescending<ModelSpec> { it.id == activeId }
+                .thenByDescending { it.id in downloaded }
+                .thenByDescending { it.recommended },
+        )
 
-        val builder = AlertDialog.Builder(themedDialogContext())
-            .setTitle(locContext.getString(R.string.ime_dialog_select_model))
-            .setNeutralButton(locContext.getString(R.string.ime_action_manage)) { _, _ -> openSettingsActivity() }
-            .setNegativeButton(locContext.getString(R.string.action_close), null)
-
-        if (availableSpecs.isEmpty()) {
-            builder.setMessage(locContext.getString(R.string.ime_no_models_downloaded))
-        } else {
-            val labels = availableSpecs.map { "${it.displayName} (${it.languagesLabel})" }.toTypedArray()
-            val checkedIndex = availableSpecs.indexOfFirst { it.id == activeId }
-            builder.setSingleChoiceItems(labels, checkedIndex) { dialog, which ->
-                hapticTick()
-                val chosen = availableSpecs[which]
+        ImeDialogs.showCompatibleModelsDialog(
+            context = this,
+            locContext = locContext,
+            palette = palette,
+            scope = serviceScope,
+            title = locContext.getString(R.string.ime_dialog_select_model),
+            subtitle = null,
+            models = models,
+            downloadedIdsFlow = app.modelManager.downloadedIds,
+            downloadStatesFlow = app.modelManager.downloadStates,
+            activeModelId = activeId,
+            showRadioForInstalled = true,
+            hapticTick = ::hapticTick,
+            onSelectDownloaded = { chosen ->
                 serviceScope.launch {
                     app.settingsStore.setActiveModelId(chosen.id)
+                    settings = settings.copy(activeModelId = chosen.id)
                     preloadJob?.cancel()
                     startPreload(chosen)
                     if (panelState == VoicePanel.MENU) rebuildMenuPanel()
                 }
-                dialog.dismiss()
-            }
-        }
-        showAttachedDialog(builder.create(), token)
+            },
+            onStartDownload = { spec ->
+                app.modelManager.startDownload(spec) {
+                    app.analytics.trackModelDownloaded(spec.id, success = true)
+                }
+            },
+            onCancelDownload = { modelId ->
+                app.modelManager.cancelDownload(modelId)
+            },
+            onManageModels = { openSettingsActivity() },
+            onAttach = { showAttachedDialog(it, token) },
+        )
     }
 
     private fun showLanguagePickerDialog() {
@@ -1060,15 +892,6 @@ class UnkeysImeService : InputMethodService() {
             onManageModels = { openSettingsActivity() },
             onAttach = { showAttachedDialog(it, token) },
         )
-    }
-
-    private fun themedDialogContext(): Context {
-        val dialogTheme = if (palette.isDark) {
-            android.R.style.Theme_DeviceDefault_Dialog_Alert
-        } else {
-            android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
-        }
-        return ContextThemeWrapper(this, dialogTheme)
     }
 
     private fun showAttachedDialog(dialog: AlertDialog, token: android.os.IBinder) {
@@ -1491,6 +1314,14 @@ class UnkeysImeService : InputMethodService() {
             if (!openModelId.isNullOrBlank()) {
                 putExtra(MainActivity.EXTRA_OPEN_MODEL_ID, openModelId)
             }
+        }
+        startActivity(intent)
+    }
+
+    private fun openLayoutEditorActivity() {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra(MainActivity.EXTRA_OPEN_LAYOUT_EDITOR, true)
         }
         startActivity(intent)
     }

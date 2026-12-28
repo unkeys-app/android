@@ -281,8 +281,6 @@
     <string name="ime_language_unsupported_short">Nicht verfügbar</string>
     <string name="ime_language_model_required_msg">„%1$s“ unterstützt keine Sprachwahl. Wähle oder installiere ein kompatibles Modell:</string>
     <string name="ime_language_no_model_msg">Installiere ein Modell mit Sprachwahl:</string>
-    <string name="ime_language_action_select">Wählen</string>
-    <string name="ime_language_action_install">Laden</string>
     <string name="layout_key_language">Sprache</string>
     <string name="cd_language">Sprache</string>
     <string name="setting_export_backup">Einstellungen &amp; Regeln exportieren</string>
@@ -292,4 +290,5 @@
     <string name="backup_export_error">Backup konnte nicht gespeichert werden</string>
     <string name="backup_import_error">Import fehlgeschlagen: %1$s</string>
     <string name="section_backup">Backup</string>
+    <string name="dl_error_checksum">Prüfsummenfehler (%1$s)</string>
 </resources>

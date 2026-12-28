@@ -9,12 +9,15 @@ import androidx.core.content.FileProvider
 import com.unkeys.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.CacheControl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
 
 data class ReleaseInfo(
     val tagName: String,
@@ -36,13 +39,23 @@ sealed interface UpdateCheckResult {
 
 /**
  * Checks GitHub Releases for a newer APK and downloads/launches the system installer.
- * Only runs when the user explicitly triggers an update check — speech recognition stays 100% offline.
+ * Only runs when the user explicitly triggers an update check (or automatically in release builds)
+ * — speech recognition stays 100% offline.
  */
 object AppUpdater {
     const val REPO_URL = "https://github.com/unkeys-app/android"
     const val RELEASES_URL = "$REPO_URL/releases"
     private const val LATEST_API_URL = "https://api.github.com/repos/unkeys-app/android/releases/latest"
     private const val RELEASES_LIST_API_URL = "https://api.github.com/repos/unkeys-app/android/releases?per_page=3"
+
+    private val httpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
 
     suspend fun checkForUpdate(): UpdateCheckResult = withContext(Dispatchers.IO) {
         val firstAttempt = fetchLatestOnce(LATEST_API_URL, isList = false)
@@ -59,88 +72,84 @@ object AppUpdater {
     }
 
     private fun fetchLatestOnce(urlStr: String, isList: Boolean): UpdateCheckResult {
-        var conn: HttpURLConnection? = null
         return try {
-            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                useCaches = false
-                connectTimeout = 10_000
-                readTimeout = 10_000
-                setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("Cache-Control", "no-cache")
-                setRequestProperty("Pragma", "no-cache")
-                setRequestProperty("User-Agent", "unKeys/${BuildConfig.VERSION_NAME}")
-            }
-            val code = conn.responseCode
-            if (code == HttpURLConnection.HTTP_NOT_FOUND || code == HttpURLConnection.HTTP_UNAUTHORIZED || code == HttpURLConnection.HTTP_FORBIDDEN) {
-                return UpdateCheckResult.RepoPrivateOrUnavailable
-            }
-            if (code !in 200..299) {
-                return UpdateCheckResult.Error("HTTP $code")
-            }
+            val request = Request.Builder()
+                .url(urlStr)
+                .cacheControl(CacheControl.FORCE_NETWORK)
+                .header("Accept", "application/vnd.github+json")
+                .header("User-Agent", "unKeys/${BuildConfig.VERSION_NAME}")
+                .build()
 
-            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            val json = if (isList) {
-                val arr = org.json.JSONArray(body)
-                var chosen: JSONObject? = null
-                for (i in 0 until arr.length()) {
-                    val item = arr.optJSONObject(i) ?: continue
-                    if (item.optBoolean("draft", false) || item.optBoolean("prerelease", false)) continue
-                    chosen = item
-                    break
+            httpClient.newCall(request).execute().use { response ->
+                val code = response.code
+                if (code == 404 || code == 401 || code == 403) {
+                    return UpdateCheckResult.RepoPrivateOrUnavailable
                 }
-                chosen ?: return UpdateCheckResult.UpToDate(BuildConfig.VERSION_NAME)
-            } else {
-                JSONObject(body)
-            }
+                if (!response.isSuccessful) {
+                    return UpdateCheckResult.Error("HTTP $code")
+                }
 
-            val tag = json.optString("tag_name").trim()
-            val remoteVersion = tag.removePrefix("v").removePrefix("V").trim()
-            val releaseUrl = json.optString("html_url", RELEASES_URL)
-            val notes = json.optString("body").trim()
-
-            val assets = json.optJSONArray("assets")
-            var apkUrl = ""
-            var apkName = ""
-            var apkSize = 0L
-            var apkSha256 = ""
-            if (assets != null) {
-                for (i in 0 until assets.length()) {
-                    val a = assets.optJSONObject(i) ?: continue
-                    val name = a.optString("name")
-                    if (name.endsWith(".apk", ignoreCase = true)) {
-                        apkUrl = a.optString("browser_download_url")
-                        apkName = name
-                        apkSize = a.optLong("size", 0L)
-                        val rawDigest = a.optString("digest").trim()
-                        if (rawDigest.startsWith("sha256:", ignoreCase = true)) {
-                            apkSha256 = rawDigest.substringAfter(':').trim().lowercase()
-                        }
+                val body = response.body.string()
+                val json = if (isList) {
+                    val arr = JSONArray(body)
+                    var chosen: JSONObject? = null
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optJSONObject(i) ?: continue
+                        if (item.optBoolean("draft", false) || item.optBoolean("prerelease", false)) continue
+                        chosen = item
                         break
                     }
+                    chosen ?: return UpdateCheckResult.UpToDate(BuildConfig.VERSION_NAME)
+                } else {
+                    JSONObject(body)
                 }
-            }
 
-            if (remoteVersion.isNotEmpty() && isNewerVersion(remoteVersion, BuildConfig.VERSION_NAME) && apkUrl.isNotEmpty()) {
-                UpdateCheckResult.UpdateAvailable(
-                    ReleaseInfo(
-                        tagName = tag,
-                        versionName = remoteVersion,
-                        releaseNotes = notes,
-                        releaseUrl = releaseUrl,
-                        apkUrl = apkUrl,
-                        apkName = apkName,
-                        apkSizeBytes = apkSize,
-                        apkSha256 = apkSha256,
-                    ),
-                )
-            } else {
-                UpdateCheckResult.UpToDate(BuildConfig.VERSION_NAME)
+                val tag = json.optString("tag_name").trim()
+                val remoteVersion = tag.removePrefix("v").removePrefix("V").trim()
+                val releaseUrl = json.optString("html_url", RELEASES_URL)
+                val notes = json.optString("body").trim()
+
+                val assets = json.optJSONArray("assets")
+                var apkUrl = ""
+                var apkName = ""
+                var apkSize = 0L
+                var apkSha256 = ""
+                if (assets != null) {
+                    for (i in 0 until assets.length()) {
+                        val a = assets.optJSONObject(i) ?: continue
+                        val name = a.optString("name")
+                        if (name.endsWith(".apk", ignoreCase = true)) {
+                            apkUrl = a.optString("browser_download_url")
+                            apkName = name
+                            apkSize = a.optLong("size", 0L)
+                            val rawDigest = a.optString("digest").trim()
+                            if (rawDigest.startsWith("sha256:", ignoreCase = true)) {
+                                apkSha256 = rawDigest.substringAfter(':').trim().lowercase()
+                            }
+                            break
+                        }
+                    }
+                }
+
+                if (remoteVersion.isNotEmpty() && isNewerVersion(remoteVersion, BuildConfig.VERSION_NAME) && apkUrl.isNotEmpty()) {
+                    UpdateCheckResult.UpdateAvailable(
+                        ReleaseInfo(
+                            tagName = tag,
+                            versionName = remoteVersion,
+                            releaseNotes = notes,
+                            releaseUrl = releaseUrl,
+                            apkUrl = apkUrl,
+                            apkName = apkName,
+                            apkSizeBytes = apkSize,
+                            apkSha256 = apkSha256,
+                        ),
+                    )
+                } else {
+                    UpdateCheckResult.UpToDate(BuildConfig.VERSION_NAME)
+                }
             }
         } catch (e: Exception) {
             UpdateCheckResult.Error(e.localizedMessage ?: "Network error")
-        } finally {
-            conn?.disconnect()
         }
     }
 
@@ -154,47 +163,44 @@ object AppUpdater {
         dir.listFiles()?.forEach { it.delete() }
         val target = File(dir, release.apkName.ifBlank { "unkeys-${release.versionName}.apk" })
 
-        var conn: HttpURLConnection? = null
         try {
-            conn = (URL(release.apkUrl).openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = true
-                connectTimeout = 15_000
-                readTimeout = 30_000
-                setRequestProperty("User-Agent", "unKeys/${BuildConfig.VERSION_NAME}")
-            }
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                throw IllegalStateException("HTTP $code")
-            }
-            val total = conn.contentLengthLong.takeIf { it > 0L } ?: release.apkSizeBytes
-            var downloaded = 0L
-            val digest = if (release.apkSha256.length == 64) MessageDigest.getInstance("SHA-256") else null
-            conn.inputStream.use { input ->
-                FileOutputStream(target).use { output ->
-                    val buf = ByteArray(32 * 1024)
-                    while (true) {
-                        val read = input.read(buf)
-                        if (read <= 0) break
-                        output.write(buf, 0, read)
-                        digest?.update(buf, 0, read)
-                        downloaded += read
-                        onProgress(downloaded, total)
-                    }
-                    output.flush()
+            val request = Request.Builder()
+                .url(release.apkUrl)
+                .header("User-Agent", "unKeys/${BuildConfig.VERSION_NAME}")
+                .build()
+
+            httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    throw IllegalStateException("HTTP ${response.code}")
                 }
-            }
-            if (digest != null) {
-                val actualHex = digest.digest().joinToString("") { "%02x".format(it) }
-                if (!actualHex.equals(release.apkSha256, ignoreCase = true)) {
-                    throw SecurityException("APK SHA-256 checksum mismatch")
+                val total = response.body.contentLength().takeIf { it > 0L } ?: release.apkSizeBytes
+                var downloaded = 0L
+                val digest = if (release.apkSha256.length == 64) MessageDigest.getInstance("SHA-256") else null
+                response.body.byteStream().use { input ->
+                    FileOutputStream(target).use { output ->
+                        val buf = ByteArray(32 * 1024)
+                        while (true) {
+                            val read = input.read(buf)
+                            if (read <= 0) break
+                            output.write(buf, 0, read)
+                            digest?.update(buf, 0, read)
+                            downloaded += read
+                            onProgress(downloaded, total)
+                        }
+                        output.flush()
+                    }
+                }
+                if (digest != null) {
+                    val actualHex = digest.digest().joinToString("") { "%02x".format(it) }
+                    if (!actualHex.equals(release.apkSha256, ignoreCase = true)) {
+                        throw SecurityException("APK SHA-256 checksum mismatch")
+                    }
                 }
             }
             target
         } catch (e: Exception) {
             target.delete()
             throw e
-        } finally {
-            conn?.disconnect()
         }
     }
 

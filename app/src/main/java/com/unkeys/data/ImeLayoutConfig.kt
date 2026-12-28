@@ -91,6 +91,7 @@ object ImeLayoutConfig {
         ImeKeyItem(ImeKeyType.PERIOD, col = 6, row = 0, colSpan = 1, rowSpan = 1),
         ImeKeyItem(ImeKeyType.MIC, col = 2, row = 0, colSpan = 3, rowSpan = 4),
         ImeKeyItem(ImeKeyType.COMMA, col = 6, row = 1, colSpan = 1, rowSpan = 1),
+        ImeKeyItem(ImeKeyType.LANGUAGE, col = 0, row = 2, colSpan = 1, rowSpan = 1),
         ImeKeyItem(ImeKeyType.QUOTE, col = 0, row = 3, colSpan = 1, rowSpan = 1),
         ImeKeyItem(ImeKeyType.ENTER, col = 6, row = 3, colSpan = 1, rowSpan = 1),
         ImeKeyItem(ImeKeyType.SWITCH, col = 0, row = 4, colSpan = 1, rowSpan = 1),

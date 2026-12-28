@@ -61,6 +61,7 @@ data class ModelSpec(
     val supportsLanguageSelection: Boolean = false,
     val recommended: Boolean = false,
     val files: ModelFiles,
+    val sha256: Map<String, String> = emptyMap(),
 ) {
     fun fileUrl(fileName: String): String =
         "https://huggingface.co/$hfRepo/resolve/main/$fileName"
@@ -315,7 +316,21 @@ object ModelCatalog {
             supportsLanguageSelection = obj.optBoolean("supportsLanguageSelection", false),
             recommended = obj.optBoolean("recommended", false),
             files = files,
+            sha256 = obj.optObjectOrNull("sha256")?.toSha256Map().orEmpty(),
         )
+    }
+
+    private fun JSONObject.toSha256Map(): Map<String, String> {
+        val map = LinkedHashMap<String, String>()
+        val keys = keys()
+        while (keys.hasNext()) {
+            val k = keys.next().trim()
+            val v = optString(k).trim().lowercase()
+            if (k.isNotEmpty() && v.length == 64) {
+                map[k] = v
+            }
+        }
+        return map
     }
 
     private fun JSONObject.optNullableString(key: String): String? {

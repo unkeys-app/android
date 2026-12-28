@@ -5,13 +5,15 @@ import com.unkeys.BuildConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
-import java.io.OutputStreamWriter
-import java.net.HttpURLConnection
-import java.net.URL
+import java.util.concurrent.TimeUnit
 
 /**
- * Lightweight, privacy-first PostHog Cloud event sender (zero extra SDKs).
+ * Lightweight, privacy-first PostHog Cloud event sender powered by OkHttp.
  * NEVER collects audio, dictated text, clipboard contents, or personal identifiers.
  * Automatically becomes a no-op if the user disables telemetry or if POSTHOG_API_KEY is empty.
  */
@@ -27,6 +29,13 @@ class Analytics(
 
     @Volatile
     private var currentAppLang: String = ""
+
+    private val httpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .build()
+    }
 
     init {
         scope.launch {
@@ -99,7 +108,6 @@ class Analytics(
         if (!enabled || apiKey.isBlank()) return
 
         scope.launch(Dispatchers.IO) {
-            var conn: HttpURLConnection? = null
             try {
                 val id = distinctId.ifBlank { settingsStore.getOrCreateAnalyticsId().also { distinctId = it } }
                 val props = JSONObject().apply {
@@ -115,21 +123,17 @@ class Analytics(
                     put("properties", props)
                 }
                 val host = BuildConfig.POSTHOG_HOST.trimEnd('/')
-                conn = (URL("$host/capture/").openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    connectTimeout = 5_000
-                    readTimeout = 5_000
-                    doOutput = true
-                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                }
-                OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
-                    writer.write(payload.toString())
-                }
-                conn.responseCode
+                val request = Request.Builder()
+                    .url("$host/capture/")
+                    .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+                    .build()
+                httpClient.newCall(request).execute().close()
             } catch (_: Exception) {
-            } finally {
-                conn?.disconnect()
             }
         }
+    }
+
+    companion object {
+        private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
     }
 }

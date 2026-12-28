@@ -281,8 +281,6 @@
     <string name="ime_language_unsupported_short">不可用</string>
     <string name="ime_language_model_required_msg">“%1$s”不支持手动选择语言。请选择或安装兼容的模型：</string>
     <string name="ime_language_no_model_msg">请先安装支持语言选择的模型：</string>
-    <string name="ime_language_action_select">使用</string>
-    <string name="ime_language_action_install">下载</string>
     <string name="layout_key_language">语言</string>
     <string name="cd_language">语言</string>
     <string name="setting_export_backup">导出设置与规则</string>
@@ -292,4 +290,5 @@
     <string name="backup_export_error">无法保存备份</string>
     <string name="backup_import_error">导入失败：%1$s</string>
     <string name="section_backup">备份</string>
+    <string name="dl_error_checksum">文件校验失败 (%1$s)</string>
 </resources>

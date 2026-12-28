@@ -34,6 +34,7 @@ internal object ImePanels {
         onPickLanguage: () -> Unit,
         onOpenClipboard: () -> Unit,
         onOpenHistory: () -> Unit,
+        onOpenLayout: () -> Unit,
         onOpenSettings: () -> Unit,
     ) {
         panel.removeAllViews()
@@ -137,6 +138,7 @@ internal object ImePanels {
         row1.addView(tile(R.drawable.ic_ui_language, locContext.getString(R.string.ime_menu_language), activeLanguageLabel, onPickLanguage))
         row1.addView(tile(R.drawable.ic_ui_clipboard, locContext.getString(R.string.ime_menu_clipboard), null, onOpenClipboard))
         row2.addView(tile(R.drawable.ic_ui_history, locContext.getString(R.string.tab_history), null, onOpenHistory))
+        row2.addView(tile(R.drawable.ic_keyboard, locContext.getString(R.string.layout_editor_title), null, onOpenLayout))
         row2.addView(tile(R.drawable.ic_settings, locContext.getString(R.string.ime_menu_settings), null, onOpenSettings))
 
         grid.addView(row1)

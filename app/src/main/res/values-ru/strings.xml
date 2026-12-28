@@ -287,8 +287,6 @@
     <string name="ime_language_unsupported_short">Недоступно</string>
     <string name="ime_language_model_required_msg">«%1$s» не поддерживает выбор языка. Выберите или установите совместимую модель:</string>
     <string name="ime_language_no_model_msg">Сначала установите модель с поддержкой выбора языка:</string>
-    <string name="ime_language_action_select">Выбрать</string>
-    <string name="ime_language_action_install">Скачать</string>
     <string name="layout_key_language">Язык</string>
     <string name="cd_language">Язык</string>
     <string name="setting_export_backup">Экспорт настроек и правил</string>
@@ -298,4 +296,5 @@
     <string name="backup_export_error">Не удалось сохранить копию</string>
     <string name="backup_import_error">Ошибка импорта: %1$s</string>
     <string name="section_backup">Резервная копия</string>
+    <string name="dl_error_checksum">Ошибка контрольной суммы (%1$s)</string>
 </resources>

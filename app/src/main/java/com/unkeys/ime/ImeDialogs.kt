@@ -180,10 +180,12 @@ internal object ImeDialogs {
         palette: ImePalette,
         scope: CoroutineScope,
         title: String,
-        subtitle: String,
+        subtitle: String? = null,
         models: List<ModelSpec>,
         downloadedIdsFlow: StateFlow<Set<String>>,
         downloadStatesFlow: StateFlow<Map<String, ModelDownloadState>>,
+        activeModelId: String? = null,
+        showRadioForInstalled: Boolean = false,
         hapticTick: () -> Unit,
         onSelectDownloaded: (ModelSpec) -> Unit,
         onStartDownload: (ModelSpec) -> Unit,
@@ -208,12 +210,14 @@ internal object ImeDialogs {
         data class RowRefs(
             val spec: ModelSpec,
             val row: LinearLayout,
+            val radioSlot: FrameLayout,
             val titleView: TextView,
             val subtitleView: TextView,
             val actionSlot: FrameLayout,
             val actionIcon: ImageView,
             val spinner: ProgressBar,
             val progressRing: CircularProgressView,
+            val divider: View?,
         )
 
         val rowRefs = mutableListOf<RowRefs>()
@@ -227,6 +231,14 @@ internal object ImeDialogs {
                 setPadding(px(16), px(14), px(12), px(14))
                 background = ImeTheme.rippleRounded(context, Color.TRANSPARENT, palette.ripple, 0f)
             }
+
+            val radioSlot = FrameLayout(context).apply {
+                visibility = View.GONE
+                layoutParams = LinearLayout.LayoutParams(px(20), px(20)).apply {
+                    marginEnd = px(14)
+                }
+            }
+            row.addView(radioSlot)
 
             val textCol = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
@@ -288,32 +300,55 @@ internal object ImeDialogs {
             actionSlot.addView(progressRing)
             row.addView(actionSlot)
 
+            val divider = if (index < models.lastIndex) {
+                createDivider(context, palette, startMarginDp = 16)
+            } else {
+                null
+            }
+
             val refs = RowRefs(
                 spec = spec,
                 row = row,
+                radioSlot = radioSlot,
                 titleView = titleView,
                 subtitleView = subtitleView,
                 actionSlot = actionSlot,
                 actionIcon = actionIcon,
                 spinner = spinner,
                 progressRing = progressRing,
+                divider = divider,
             )
             rowRefs.add(refs)
             list.addView(row)
-
-            if (index < models.lastIndex) {
-                list.addView(createDivider(context, palette, startMarginDp = 16))
-            }
+            divider?.let { list.addView(it) }
         }
 
         fun bindRows(downloaded: Set<String>, states: Map<String, ModelDownloadState>) {
             for (refs in rowRefs) {
                 val isInstalled = refs.spec.id in downloaded
+                val isActive = isInstalled && refs.spec.id == activeModelId
                 val dlState = states[refs.spec.id] ?: ModelDownloadState.Idle
                 val sizeText = locContext.getString(R.string.size_mb, refs.spec.downloadSizeMb)
+                val showRadio = showRadioForInstalled && isInstalled && dlState is ModelDownloadState.Idle
+
+                if (showRadio) {
+                    refs.radioSlot.removeAllViews()
+                    refs.radioSlot.addView(createRadioIndicator(context, palette, isActive))
+                    refs.radioSlot.visibility = View.VISIBLE
+                } else {
+                    refs.radioSlot.visibility = View.GONE
+                }
+                (refs.divider?.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+                    val targetMargin = if (showRadio) px(50) else px(16)
+                    if (lp.marginStart != targetMargin) {
+                        lp.marginStart = targetMargin
+                        refs.divider.layoutParams = lp
+                    }
+                }
 
                 when (dlState) {
                     is ModelDownloadState.Downloading -> {
+                        refs.actionSlot.visibility = View.VISIBLE
                         refs.titleView.typeface = fontRegular
                         refs.subtitleView.setTextColor(palette.accent)
                         refs.subtitleView.text = locContext.getString(
@@ -339,6 +374,7 @@ internal object ImeDialogs {
                     }
 
                     is ModelDownloadState.Error -> {
+                        refs.actionSlot.visibility = View.VISIBLE
                         refs.titleView.typeface = fontRegular
                         refs.subtitleView.setTextColor(palette.recording)
                         refs.subtitleView.text = dlState.message
@@ -360,12 +396,18 @@ internal object ImeDialogs {
                     ModelDownloadState.Idle -> {
                         refs.spinner.visibility = View.GONE
                         refs.progressRing.visibility = View.GONE
-                        refs.actionIcon.visibility = View.VISIBLE
                         refs.subtitleView.setTextColor(ColorUtils.setAlphaComponent(palette.textSecondary, 175))
                         refs.subtitleView.text = "${refs.spec.languagesLabel} · $sizeText"
                         if (isInstalled) {
-                            refs.titleView.typeface = fontMedium
-                            refs.actionIcon.setImageResource(R.drawable.ic_ui_check)
+                            refs.titleView.typeface = if (!showRadioForInstalled || isActive) fontMedium else fontRegular
+                            if (showRadioForInstalled) {
+                                refs.actionIcon.visibility = View.GONE
+                                refs.actionSlot.visibility = View.GONE
+                            } else {
+                                refs.actionSlot.visibility = View.VISIBLE
+                                refs.actionIcon.visibility = View.VISIBLE
+                                refs.actionIcon.setImageResource(R.drawable.ic_ui_check)
+                            }
                             refs.row.isClickable = true
                             refs.row.setOnClickListener {
                                 hapticTick()
@@ -378,6 +420,8 @@ internal object ImeDialogs {
                                 onSelectDownloaded(refs.spec)
                             }
                         } else {
+                            refs.actionSlot.visibility = View.VISIBLE
+                            refs.actionIcon.visibility = View.VISIBLE
                             refs.titleView.typeface = fontRegular
                             refs.actionIcon.setImageResource(R.drawable.ic_ui_download)
                             refs.row.isClickable = true

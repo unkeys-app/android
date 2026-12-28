@@ -55,6 +55,17 @@ class ImeLayoutConfigTest {
     }
 
     @Test
+    fun defaultLayoutHasLanguageKeyDirectlyAboveQuote() {
+        val layout = ImeLayoutConfig.defaultLayout()
+        val language = layout.items.firstOrNull { it.type == ImeKeyType.LANGUAGE }
+        val quote = layout.items.firstOrNull { it.type == ImeKeyType.QUOTE }
+        assertNotNull(language)
+        assertNotNull(quote)
+        assertEquals(quote!!.col, language!!.col)
+        assertEquals(quote.row - 1, language.row)
+    }
+
+    @Test
     fun encodeAndDecodeRoundTripIncludesLanguageKey() {
         val layout = ImeLayoutData(
             cols = 6,

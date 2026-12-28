@@ -23,8 +23,10 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.RandomAccessFile
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -169,7 +171,7 @@ class ModelManager(
                             if (info.supportsRanges && info.size >= PARALLEL_THRESHOLD_BYTES) {
                                 downloadParallelRanges(info.url, outFile, info.size, ::onBytes)
                             } else {
-                                downloadSingleStreamWithRetry(info.url, outFile, ::onBytes)
+                                downloadSingleStreamWithRetry(info.url, outFile, info.supportsRanges, ::onBytes)
                             }
                         }
                     }.awaitAll()
@@ -181,6 +183,17 @@ class ModelManager(
                     throw IllegalStateException(
                         locCtx().getString(R.string.dl_error_missing_files, missing.joinToString()),
                     )
+                }
+
+                // Verify SHA-256 checksums for files that specify a digest in models.json
+                for ((fileName, expectedHash) in spec.sha256) {
+                    val file = File(stagingDir, fileName)
+                    if (file.isFile && !verifyFileSha256(file, expectedHash)) {
+                        file.delete()
+                        throw SecurityException(
+                            locCtx().getString(R.string.dl_error_checksum, fileName),
+                        )
+                    }
                 }
 
                 if (finalDir.exists()) finalDir.deleteRecursively()
@@ -326,7 +339,7 @@ class ModelManager(
             // Roll back partial byte count before retrying as a single stream
             onBytes(-fileProgress.get())
             if (outFile.exists()) outFile.delete()
-            downloadSingleStreamWithRetry(url, outFile, onBytes)
+            downloadSingleStreamWithRetry(url, outFile, supportsRanges = false, onBytes = onBytes)
         }
     }
 
@@ -391,24 +404,37 @@ class ModelManager(
     private suspend fun downloadSingleStreamWithRetry(
         url: String,
         outFile: File,
+        supportsRanges: Boolean,
         onBytes: (Long) -> Unit,
     ) {
         var lastError: Exception? = null
+        var reportedBytes = 0L
         for (attempt in 0 until MAX_RETRIES) {
             currentCoroutineContext().ensureActive()
-            val fileBytes = AtomicLong(0L)
             try {
-                downloadSingleStream(url, outFile) { delta ->
-                    fileBytes.addAndGet(delta)
+                val resumeFrom = if (supportsRanges && outFile.isFile) outFile.length() else 0L
+                val deltaTracker = AtomicLong(0L)
+                val restarted = downloadSingleStream(url, outFile, resumeFrom) { delta ->
+                    deltaTracker.addAndGet(delta)
                     onBytes(delta)
+                }
+                if (restarted) {
+                    reportedBytes = deltaTracker.get()
+                } else {
+                    reportedBytes += deltaTracker.get()
                 }
                 return
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
                 lastError = e
-                onBytes(-fileBytes.get())
-                if (outFile.exists()) outFile.delete()
+                if (!supportsRanges) {
+                    onBytes(-reportedBytes)
+                    reportedBytes = 0L
+                    if (outFile.exists()) outFile.delete()
+                } else {
+                    reportedBytes = if (outFile.isFile) outFile.length() else 0L
+                }
                 if (attempt < MAX_RETRIES - 1) {
                     delay(1200L * (attempt + 1))
                 }
@@ -417,22 +443,37 @@ class ModelManager(
         throw lastError ?: java.io.IOException("Download failed")
     }
 
+    /**
+     * Streams [url] into [outFile]. If [resumeFrom] > 0, sends a `Range` header and appends on HTTP 206.
+     * Returns `true` if the server ignored Range and restarted from byte 0.
+     */
     private suspend fun downloadSingleStream(
         url: String,
         outFile: File,
+        resumeFrom: Long,
         onBytes: (Long) -> Unit,
-    ) {
-        val request = Request.Builder()
+    ): Boolean {
+        val builder = Request.Builder()
             .url(url)
             .header("User-Agent", USER_AGENT)
-            .build()
+        if (resumeFrom > 0L) {
+            builder.header("Range", "bytes=$resumeFrom-")
+        }
 
-        httpClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
+        httpClient.newCall(builder.build()).execute().use { response ->
+            val appending = resumeFrom > 0L && response.code == 206
+            if (!response.isSuccessful && response.code != 416) {
                 throw IllegalStateException("HTTP ${response.code}")
             }
+            if (response.code == 416) {
+                return false
+            }
+            if (resumeFrom > 0L && !appending) {
+                // Server ignored Range and sent full body from byte 0
+                onBytes(-resumeFrom)
+            }
             response.body.byteStream().use { input ->
-                FileOutputStream(outFile).use { output ->
+                FileOutputStream(outFile, appending).use { output ->
                     val buffer = ByteArray(IO_BUFFER_BYTES)
                     while (true) {
                         currentCoroutineContext().ensureActive()
@@ -443,6 +484,7 @@ class ModelManager(
                     }
                 }
             }
+            return resumeFrom > 0L && !appending
         }
     }
 
@@ -463,5 +505,24 @@ class ModelManager(
         private const val PARALLEL_THRESHOLD_BYTES = 16L * 1024L * 1024L
         private const val PARALLEL_PARTS = 4
         private const val MAX_RETRIES = 4
+
+        fun computeFileSha256(file: File): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            FileInputStream(file).use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read <= 0) break
+                    digest.update(buffer, 0, read)
+                }
+            }
+            return digest.digest().joinToString("") { "%02x".format(it) }
+        }
+
+        fun verifyFileSha256(file: File, expectedHex: String): Boolean {
+            val expected = expectedHex.trim().lowercase()
+            if (expected.length != 64 || !file.isFile) return false
+            return computeFileSha256(file) == expected
+        }
     }
 }

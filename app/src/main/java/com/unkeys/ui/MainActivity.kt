@@ -104,11 +104,13 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val pendingOpenModelId = mutableStateOf<String?>(null)
+    private val pendingOpenLayoutEditor = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         pendingOpenModelId.value = intent?.getStringExtra(EXTRA_OPEN_MODEL_ID)
+        pendingOpenLayoutEditor.value = intent?.getBooleanExtra(EXTRA_OPEN_LAYOUT_EDITOR, false) == true
         val app = application as UnkeysApp
 
         setContent {
@@ -118,6 +120,8 @@ class MainActivity : ComponentActivity() {
                     app = app,
                     openModelId = pendingOpenModelId.value,
                     onConsumeOpenModelId = { pendingOpenModelId.value = null },
+                    openLayoutEditor = pendingOpenLayoutEditor.value,
+                    onConsumeOpenLayoutEditor = { pendingOpenLayoutEditor.value = false },
                 )
             }
         }
@@ -130,10 +134,14 @@ class MainActivity : ComponentActivity() {
         if (!modelId.isNullOrBlank()) {
             pendingOpenModelId.value = modelId
         }
+        if (intent.getBooleanExtra(EXTRA_OPEN_LAYOUT_EDITOR, false)) {
+            pendingOpenLayoutEditor.value = true
+        }
     }
 
     companion object {
         const val EXTRA_OPEN_MODEL_ID = "com.unkeys.EXTRA_OPEN_MODEL_ID"
+        const val EXTRA_OPEN_LAYOUT_EDITOR = "com.unkeys.EXTRA_OPEN_LAYOUT_EDITOR"
     }
 }
 
@@ -144,6 +152,8 @@ private fun UnkeysRoot(
     app: UnkeysApp,
     openModelId: String? = null,
     onConsumeOpenModelId: () -> Unit = {},
+    openLayoutEditor: Boolean = false,
+    onConsumeOpenLayoutEditor: () -> Unit = {},
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
@@ -182,7 +192,17 @@ private fun UnkeysRoot(
         }
     }
 
+    LaunchedEffect(openLayoutEditor) {
+        if (openLayoutEditor) {
+            selectedTab = 2
+            activeRulesSection = null
+            showLayoutEditor = true
+            onConsumeOpenLayoutEditor()
+        }
+    }
+
     LaunchedEffect(settings.lastUpdateCheckMs, settings.dismissedUpdateVersion) {
+        if (com.unkeys.BuildConfig.DEBUG) return@LaunchedEffect
         val now = System.currentTimeMillis()
         val twelveHoursMs = 12L * 60L * 60L * 1000L
         if (now - settings.lastUpdateCheckMs >= twelveHoursMs) {
